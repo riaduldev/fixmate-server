@@ -1,29 +1,16 @@
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
-import { MongoClient } from 'mongodb';
-
-dotenv.config();
+import { env } from "./src/config/env.js";
+import { connectDB } from "./src/config/db.js";
+import serviceRoutes from "./src/modules/services/service.routes.js";
 
 const app = express();
-const PORT = process.env.PORT || 5000;
-
-
-const client = new MongoClient("mongodb://<db_username>:<db_password>@ac-2cxpoee-shard-00-00.ey9ljrw.mongodb.net:27017,ac-2cxpoee-shard-00-01.ey9ljrw.mongodb.net:27017,ac-2cxpoee-shard-00-02.ey9ljrw.mongodb.net:27017/?ssl=true&replicaSet=atlas-bljlko-shard-0&authSource=admin");
-export async function connectToMongoDB() {
-  try {
-    await client.connect();
-    console.log("You successfully connected to MongoDB!");
-    return client;
-  } catch (err) {
-    console.dir(err);
-  }
-}
+const PORT = env.port;
 
 // Middleware
 app.use(
   cors({
-    origin: process.env.CLIENT_ORIGIN,
+    origin: env.clientOrigin,
     credentials: true,
   })
 );
@@ -43,6 +30,9 @@ app.get("/health", (req, res) => {
   });
 });
 
+// Services API (public list of approved, available services)
+app.use("/api/services", serviceRoutes);
+
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({
@@ -51,7 +41,19 @@ app.use((req, res) => {
   });
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`FixMate server running on http://localhost:${PORT}`);
-});
+// Start server (connect to MongoDB first; keep running even if the DB is
+// unreachable so /health still responds — services endpoints will error).
+async function startServer() {
+  try {
+    await connectDB();
+    console.log("Connected to MongoDB");
+  } catch (error) {
+    console.error("Failed to connect to MongoDB:", error.message);
+  }
+
+  app.listen(PORT, () => {
+    console.log(`FixMate server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer();
