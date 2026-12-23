@@ -2,6 +2,7 @@ import { getServicesCollection } from "../../config/db.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { ApiResponse } from "../../utils/ApiResponse.js";
 import { toObjectId, withStringId } from "../../utils/mappers.js";
+import { getTechnicianProfile } from "../../utils/technicians.js";
 
 /** The only category values the platform understands (see README). */
 const CATEGORIES = [
@@ -15,6 +16,17 @@ const CATEGORIES = [
 ];
 
 const SERVICE_MODES = ["Home Visit", "Shop Drop-off"];
+
+/**
+ * Allowed ?sort= values mapped to MongoDB sort documents.
+ * Anything else falls back to the default (newest first).
+ */
+const SERVICE_SORTS = {
+  newest: { createdAt: -1 },
+  "price-asc": { startingPrice: 1 },
+  "price-desc": { startingPrice: -1 },
+  "title-asc": { title: 1 },
+};
 
 /** Escape user input so it can be safely used inside a RegExp (for ?q=). */
 function escapeRegExp(value) {
@@ -78,18 +90,25 @@ function parseServiceFields(body, { requireAll }) {
 /**
  * GET /api/services — public list of approved, available services.
  *
- * Query params:
+ * Query params (all optional, invalid values are ignored):
  *   ?limit=6                 newest first; default 6, clamped to 1–20
  *   ?category=Smartphone     exact category match (see README for values)
+ *   ?mode=Home Visit         exact service mode (Home Visit | Shop Drop-off)
+ *   ?area=Mirpur             exact service area match
  *   ?q=phone                 case-insensitive search in title or category
+ *   ?sort=newest             newest | price-asc | price-desc | title-asc
  *
  * Only documents with approvalStatus "approved" and isAvailable true
- * are ever returned, newest (createdAt) first.
+ * are ever returned, whatever the filters are.
  */
 export async function getServices(req, res) {
   const category =
     typeof req.query.category === "string" ? req.query.category.trim() : "";
   const search = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const mode = typeof req.query.mode === "string" ? req.query.mode.trim() : "";
+  const area = typeof req.query.area === "string" ? req.query.area.trim() : "";
+  const sort =
+    typeof req.query.sort === "string" ? req.query.sort.trim() : "newest";
 
   const parsedLimit = Number.parseInt(req.query.limit, 10);
   const limit = Number.isFinite(parsedLimit)
@@ -103,6 +122,12 @@ export async function getServices(req, res) {
   if (category) {
     filter.category = category;
   }
+  if (mode && SERVICE_MODES.includes(mode)) {
+    filter.serviceMode = mode;
+  }
+  if (area) {
+    filter.serviceArea = area;
+  }
   if (search) {
     const pattern = new RegExp(escapeRegExp(search), "i");
     filter.$or = [{ title: pattern }, { category: pattern }];
@@ -110,7 +135,7 @@ export async function getServices(req, res) {
 
   const services = await getServicesCollection()
     .find(filter)
-    .sort({ createdAt: -1 })
+    .sort(SERVICE_SORTS[sort] ?? SERVICE_SORTS.newest)
     .limit(limit)
     .toArray();
 
@@ -121,7 +146,11 @@ export async function getServices(req, res) {
     );
 }
 
-/** GET /api/services/:id — public details of one approved, available service. */
+/**
+ * GET /api/services/:id — public details of one approved, available service.
+ * The technician's public profile (name, photo, area, bio) is attached so the
+ * details page can show it without a second request.
+ */
 export async function getServiceById(req, res) {
   const id = toObjectId(req.params.id);
   if (!id) {
@@ -137,9 +166,25 @@ export async function getServiceById(req, res) {
     throw new ApiError(404, "Service not found");
   }
 
+  const profile = await getTechnicianProfile(service.technicianId);
+  const technician = profile
+    ? {
+        id: profile.id,
+        name: profile.name,
+        image: profile.image,
+        area: profile.area,
+        bio: profile.bio,
+      }
+    : null;
+
   return res
     .status(200)
-    .json(new ApiResponse(200, "Service fetched successfully", withStringId(service)));
+    .json(
+      new ApiResponse(200, "Service fetched successfully", {
+        ...withStringId(service),
+        technician,
+      })
+    );
 }
 
 /**

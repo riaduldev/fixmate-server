@@ -36,10 +36,14 @@ Responses always use the envelope:
 
 ### Services (`/api/services`)
 
-- `GET /` (public) - approved + available only, newest first.
+- `GET /` (public) - approved + available only.
   Query: `limit` (default `6`, clamped `1`-`20`), `category` (exact),
-  `q` (regex on title/category).
-- `GET /:id` (public) - one approved + available service.
+  `mode` (`Home Visit` | `Shop Drop-off`, exact), `area` (exact
+  `serviceArea`), `q` (regex on title/category), `sort` (`newest` default,
+  `price-asc`, `price-desc`, `title-asc`). Invalid values are ignored.
+- `GET /:id` (public) - one approved + available service. The response also
+  includes a `technician` object (`id`, `name`, `image`, `area`, `bio`) looked
+  up from the user collection, or `null`.
 - `POST /` (technician) - create a service; saved as `pending` until an admin
   approves it.
 - `GET /mine` (technician) - own services, any status.
@@ -49,7 +53,11 @@ Responses always use the envelope:
 ### Bookings (`/api/bookings`)
 
 - `POST /` (customer) - body: `serviceId`, `phone`, `address`,
-  `preferredDate` (YYYY-MM-DD), `issueDescription`.
+  `preferredDate` (YYYY-MM-DD, today or later), `issueDescription` (20-1000
+  chars). The service must still be approved + available, and the customer
+  identity comes from the session. One active request per customer/service:
+  a second one returns `409 You already have an active request for this
+  service` (`pending`/`accepted` count as active).
 - `GET /mine` (customer) - own bookings.
 - `GET /technician` (technician) - requests assigned to this technician.
 - `PATCH /:id/status` (signed-in owner/admin) - `{ status }`.

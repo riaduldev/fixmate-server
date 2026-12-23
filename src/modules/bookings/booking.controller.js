@@ -2,8 +2,12 @@ import { getBookingsCollection, getServicesCollection } from "../../config/db.js
 import { ApiError } from "../../utils/ApiError.js";
 import { ApiResponse } from "../../utils/ApiResponse.js";
 import { toObjectId, withStringId } from "../../utils/mappers.js";
+import { getTechnicianProfile } from "../../utils/technicians.js";
 
 const BOOKING_STATUSES = ["pending", "accepted", "completed", "cancelled"];
+
+/** A booking in one of these states still counts as an active request. */
+const ACTIVE_BOOKING_STATUSES = ["pending", "accepted"];
 
 function cleanString(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -28,6 +32,8 @@ export async function createBooking(req, res) {
     throw new ApiError(404, "Service not found or no longer available");
   }
 
+  const technician = await getTechnicianProfile(service.technicianId);
+
   const phone = cleanString(req.body?.phone);
   if (phone.length < 6 || phone.length > 20) {
     throw new ApiError(400, "Phone number must be 6-20 characters");
@@ -39,8 +45,8 @@ export async function createBooking(req, res) {
   }
 
   const issueDescription = cleanString(req.body?.issueDescription);
-  if (issueDescription.length < 10 || issueDescription.length > 1000) {
-    throw new ApiError(400, "Issue description must be 10-1000 characters");
+  if (issueDescription.length < 20 || issueDescription.length > 1000) {
+    throw new ApiError(400, "Issue description must be 20-1000 characters");
   }
 
   const preferredDate = cleanString(req.body?.preferredDate);
@@ -55,13 +61,27 @@ export async function createBooking(req, res) {
   }
 
   const now = new Date();
+
+  // Business rule: one active request per customer and service. Finished or
+  // cancelled bookings do not block a new request.
+  const existingBooking = await getBookingsCollection().findOne({
+    customerEmail: req.user.email,
+    serviceId: serviceId.toString(),
+    status: { $in: ACTIVE_BOOKING_STATUSES },
+  });
+  if (existingBooking) {
+    throw new ApiError(409, "You already have an active request for this service");
+  }
+
   const document = {
     serviceId: serviceId.toString(),
     serviceTitle: service.title,
     serviceCategory: service.category,
+    serviceImage: service.image ?? null,
     startingPrice: service.startingPrice ?? null,
     technicianId: service.technicianId ?? null,
-    technicianName: service.technicianName ?? null,
+    technicianName: service.technicianName ?? technician?.name ?? null,
+    technicianEmail: technician?.email ?? null,
     customerId: req.user.id,
     customerName: req.user.name,
     customerEmail: req.user.email,
