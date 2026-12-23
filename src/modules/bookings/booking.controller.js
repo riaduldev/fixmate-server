@@ -117,6 +117,9 @@ export async function createBooking(req, res) {
     // Timeline shown in My Bookings. One entry per lifecycle event:
     // created (here), every status change, and "Paid" on payment.
     statusHistory: [{ status: "requested", changedAt: now }],
+    // Customer <-> technician conversation. Embedded on purpose: one
+    // booking document owns its messages (no extra collection).
+    messages: [],
     createdAt: now,
     updatedAt: now,
   };
