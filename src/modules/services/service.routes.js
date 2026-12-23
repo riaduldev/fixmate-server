@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   createService,
+  deleteService,
   getMyServices,
   getServiceById,
   getServices,
@@ -20,6 +21,7 @@ router.get("/", asyncHandler(getServices));
 router.get("/mine", verifyToken, verifyTechnician, asyncHandler(getMyServices));
 router.post("/", verifyToken, verifyTechnician, asyncHandler(createService));
 router.patch("/:id", verifyToken, verifyTechnician, asyncHandler(updateService));
+router.delete("/:id", verifyToken, verifyTechnician, asyncHandler(deleteService));
 
 // Public details of one approved, available service (keep last: it
 // matches any single path segment).

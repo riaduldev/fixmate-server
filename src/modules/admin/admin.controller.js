@@ -17,8 +17,9 @@ function countsByStatus(rows) {
 
 /** GET /api/admin/stats — counters for the admin dashboard. */
 export async function getStats(req, res) {
-  const [users, serviceRows, bookingRows, revenueRows] = await Promise.all([
+  const [users, technicians, serviceRows, bookingRows, revenueRows] = await Promise.all([
     getUsersCollection().countDocuments(),
+    getUsersCollection().countDocuments({ role: "technician" }),
     getServicesCollection()
       .aggregate([{ $group: { _id: "$approvalStatus", count: { $sum: 1 } } }])
       .toArray(),
@@ -39,6 +40,7 @@ export async function getStats(req, res) {
   return res.status(200).json(
     new ApiResponse(200, "Statistics fetched successfully", {
       users,
+      technicians,
       services: {
         total: serviceRows.reduce((sum, row) => sum + row.count, 0),
         pending: services.pending ?? 0,
@@ -47,9 +49,11 @@ export async function getStats(req, res) {
       },
       bookings: {
         total: bookingRows.reduce((sum, row) => sum + row.count, 0),
-        pending: bookings.pending ?? 0,
+        requested: bookings.requested ?? 0,
         accepted: bookings.accepted ?? 0,
+        inProgress: bookings["in-progress"] ?? 0,
         completed: bookings.completed ?? 0,
+        rejected: bookings.rejected ?? 0,
         cancelled: bookings.cancelled ?? 0,
       },
       revenue: revenueRows[0]?.total ?? 0,
@@ -151,6 +155,46 @@ export async function getAllBookings(req, res) {
   return res
     .status(200)
     .json(new ApiResponse(200, "Bookings fetched successfully", bookings.map(withStringId)));
+}
+
+const USER_ROLES = ["customer", "technician", "admin"];
+
+/**
+ * PATCH /api/admin/users/:id/role — change another user's role.
+ * Admins cannot change their own role (that would let them demote
+ * themselves and lock the platform out of its last admin).
+ */
+export async function updateUserRole(req, res) {
+  const id = toObjectId(req.params.id);
+  if (!id) {
+    throw new ApiError(400, "Invalid user id");
+  }
+  if (req.user.id === id.toString()) {
+    throw new ApiError(400, "You cannot change your own role");
+  }
+
+  const role = req.body?.role;
+  if (!USER_ROLES.includes(role)) {
+    throw new ApiError(400, "Role must be customer, technician or admin");
+  }
+
+  const updated = await getUsersCollection().findOneAndUpdate(
+    { _id: id },
+    { $set: { role, updatedAt: new Date() } },
+    { returnDocument: "after" }
+  );
+  if (!updated) {
+    throw new ApiError(404, "User not found");
+  }
+
+  return res
+    .status(200)
+    .json(
+      new ApiResponse(200, "User role updated", {
+        id: updated._id.toString(),
+        role: updated.role,
+      })
+    );
 }
 
 /** GET /api/admin/transactions — every payment record. */

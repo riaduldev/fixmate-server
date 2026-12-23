@@ -18,6 +18,15 @@ export function errorHandler(error, req, res, next) {
     return res.status(400).json(new ApiResponse(400, "Invalid id"));
   }
 
+  // Errors raised by multer while parsing an image upload.
+  if (error?.name === "MulterError") {
+    const message =
+      error.code === "LIMIT_FILE_SIZE"
+        ? "Image must be 5 MB or smaller"
+        : "Invalid image upload";
+    return res.status(400).json(new ApiResponse(400, message));
+  }
+
   console.error("Unexpected error:", error);
   return res
     .status(500)

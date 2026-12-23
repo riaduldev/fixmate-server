@@ -4,10 +4,32 @@ import { ApiResponse } from "../../utils/ApiResponse.js";
 import { toObjectId, withStringId } from "../../utils/mappers.js";
 import { getTechnicianProfile } from "../../utils/technicians.js";
 
-const BOOKING_STATUSES = ["pending", "accepted", "completed", "cancelled"];
+const BOOKING_STATUSES = [
+  "requested",
+  "accepted",
+  "in-progress",
+  "completed",
+  "rejected",
+  "cancelled",
+];
 
 /** A booking in one of these states still counts as an active request. */
-const ACTIVE_BOOKING_STATUSES = ["pending", "accepted"];
+const ACTIVE_BOOKING_STATUSES = ["requested", "accepted", "in-progress"];
+
+/**
+ * Allowed status changes per role. The booking status is the key, the
+ * value lists the statuses it may move to. Technicians and customers can
+ * only use these on their own bookings (checked in updateBookingStatus).
+ */
+const CUSTOMER_TRANSITIONS = {
+  requested: ["cancelled"],
+};
+
+const TECHNICIAN_TRANSITIONS = {
+  requested: ["accepted", "rejected"],
+  accepted: ["in-progress"],
+  "in-progress": ["completed"],
+};
 
 function cleanString(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -89,8 +111,9 @@ export async function createBooking(req, res) {
     address,
     preferredDate,
     issueDescription,
-    status: "pending",
+    status: "requested",
     paymentStatus: "unpaid",
+    finalAmount: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -130,10 +153,12 @@ export async function getTechnicianBookings(req, res) {
 /**
  * PATCH /api/bookings/:id/status — move a booking through its lifecycle.
  *
- * Allowed transitions:
- *   technician (own booking): pending -> accepted, accepted -> completed
- *   customer  (own booking):  pending|accepted -> cancelled
- *   admin:                    any status
+ * Allowed transitions (the server is the only authority for this):
+ *   technician (own booking): requested -> accepted|rejected,
+ *                             accepted  -> in-progress,
+ *                             in-progress -> completed (+ finalAmount)
+ *   customer   (own booking): requested -> cancelled
+ *   admin:                    any other status
  */
 export async function updateBookingStatus(req, res) {
   const id = toObjectId(req.params.id);
@@ -156,24 +181,32 @@ export async function updateBookingStatus(req, res) {
   let allowed = false;
 
   if (role === "admin") {
-    allowed = true;
+    allowed = status !== booking.status;
   } else if (role === "technician" && booking.technicianId === userId) {
-    allowed =
-      (booking.status === "pending" && status === "accepted") ||
-      (booking.status === "accepted" && status === "completed");
+    allowed = (TECHNICIAN_TRANSITIONS[booking.status] ?? []).includes(status);
   } else if (role === "customer" && booking.customerId === userId) {
-    allowed =
-      (booking.status === "pending" || booking.status === "accepted") &&
-      status === "cancelled";
+    allowed = (CUSTOMER_TRANSITIONS[booking.status] ?? []).includes(status);
   }
 
   if (!allowed) {
     throw new ApiError(403, "You cannot change this booking to that status");
   }
 
+  const updates = { status, updatedAt: new Date() };
+
+  // Completing a job requires the amount the customer has to pay, and it is
+  // validated and stored here - never trusted from the frontend as-is.
+  if (status === "completed") {
+    const finalAmount = Number(req.body?.finalAmount);
+    if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
+      throw new ApiError(400, "Final amount must be a number greater than 0");
+    }
+    updates.finalAmount = finalAmount;
+  }
+
   const updated = await bookings.findOneAndUpdate(
     { _id: id },
-    { $set: { status, updatedAt: new Date() } },
+    { $set: updates },
     { returnDocument: "after" }
   );
 

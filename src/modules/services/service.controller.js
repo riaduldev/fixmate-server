@@ -274,3 +274,26 @@ export async function updateService(req, res) {
     .status(200)
     .json(new ApiResponse(200, "Service updated successfully", withStringId(updated)));
 }
+
+/** DELETE /api/services/:id — a technician removes one of their own services. */
+export async function deleteService(req, res) {
+  const id = toObjectId(req.params.id);
+  if (!id) {
+    throw new ApiError(400, "Invalid service id");
+  }
+
+  const services = getServicesCollection();
+  const service = await services.findOne({ _id: id });
+  if (!service) {
+    throw new ApiError(404, "Service not found");
+  }
+  if (service.technicianId !== req.user.id) {
+    throw new ApiError(403, "You can only delete your own services");
+  }
+
+  await services.deleteOne({ _id: id });
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, "Service deleted successfully", { id: id.toString() }));
+}

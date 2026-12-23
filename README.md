@@ -57,12 +57,15 @@ Responses always use the envelope:
   chars). The service must still be approved + available, and the customer
   identity comes from the session. One active request per customer/service:
   a second one returns `409 You already have an active request for this
-  service` (`pending`/`accepted` count as active).
+  service` (`requested`/`accepted`/`in-progress` count as active).
 - `GET /mine` (customer) - own bookings.
 - `GET /technician` (technician) - requests assigned to this technician.
 - `PATCH /:id/status` (signed-in owner/admin) - `{ status }`.
-  Technician: `pending -> accepted -> completed`; customer:
-  `pending|accepted -> cancelled`; admin: any.
+  Statuses: `requested`, `accepted`, `in-progress`, `completed`, `rejected`,
+  `cancelled`. Technician (own booking): `requested -> accepted|rejected`,
+  `accepted -> in-progress`, `in-progress -> completed` (also requires a
+  positive `finalAmount`, which the server validates and stores). Customer
+  (own booking): `requested -> cancelled`. Admin: any other status.
 
 ### Users (`/api/users`)
 
@@ -70,12 +73,28 @@ Responses always use the envelope:
 
 ### Payments (`/api/payments`)
 
-- `GET /mine` (customer) - own payment records (empty until Stripe is wired).
+- `GET /mine` (customer) - own payment records (written by the Stripe webhook).
+- `POST /checkout/:bookingId` (customer) - starts a Stripe Checkout session for
+  an own, completed, unpaid booking with a final amount; returns `{ url }`.
+
+### Uploads (`/api/uploads`)
+
+- `POST /image` (signed-in, multipart field `image`, max 5 MB) - uploads the
+  image to ImgBB using the server's `IMAGE_BB_API_KEY` and returns `{ url }`.
+  The API key never reaches the browser.
+
+### Webhooks (`/api/webhooks`)
+
+- `POST /stripe` - Stripe webhook (raw body + signature). On
+  `checkout.session.completed` it marks the booking paid and stores one
+  payment record (idempotent).
 
 ### Admin (`/api/admin`, admin only)
 
-- `GET /stats` - user/service/booking counters + revenue.
+- `GET /stats` - user/technician/service/booking counters + revenue.
 - `GET /users`, `GET /services`, `GET /bookings`, `GET /transactions`.
+- `PATCH /users/:id/role` - `{ role: "customer"|"technician"|"admin" }`
+  (admins cannot change their own role).
 - `PATCH /services/:id` - `{ approvalStatus?: "pending"|"approved"|"rejected",
   isAvailable?: boolean }`.
 

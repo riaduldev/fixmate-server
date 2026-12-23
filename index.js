@@ -4,11 +4,14 @@ import { env } from "./src/config/env.js";
 import { connectDB } from "./src/config/db.js";
 import { errorHandler } from "./src/middleware/errorHandler.js";
 import { notFound } from "./src/middleware/notFound.js";
+import { asyncHandler } from "./src/utils/asyncHandler.js";
 import serviceRoutes from "./src/modules/services/service.routes.js";
 import bookingRoutes from "./src/modules/bookings/booking.routes.js";
 import userRoutes from "./src/modules/users/user.routes.js";
 import paymentRoutes from "./src/modules/payments/payment.routes.js";
 import adminRoutes from "./src/modules/admin/admin.routes.js";
+import uploadRoutes from "./src/modules/uploads/upload.routes.js";
+import { handleStripeWebhook } from "./src/modules/payments/payment.controller.js";
 
 const app = express();
 const PORT = env.port;
@@ -19,6 +22,14 @@ app.use(
     origin: env.clientOrigin,
     credentials: true,
   })
+);
+
+// Stripe needs the RAW request body to verify its signature, so this route
+// must be registered before the JSON parser below.
+app.post(
+  "/api/webhooks/stripe",
+  express.raw({ type: "application/json" }),
+  asyncHandler(handleStripeWebhook)
 );
 
 app.use(express.json());
@@ -40,8 +51,9 @@ app.get("/health", (req, res) => {
 app.use("/api/services", serviceRoutes); // public list/detail + technician management
 app.use("/api/bookings", bookingRoutes); // customer requests + technician responses
 app.use("/api/users", userRoutes); // signed-in user profile
-app.use("/api/payments", paymentRoutes); // customer payment records
+app.use("/api/payments", paymentRoutes); // customer payment records + Stripe checkout
 app.use("/api/admin", adminRoutes); // admin-only management
+app.use("/api/uploads", uploadRoutes); // image uploads (ImgBB proxy)
 
 // 404 + global error handler must be registered LAST
 app.use(notFound);
