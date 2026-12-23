@@ -1,4 +1,4 @@
-import { getServicesCollection } from "../../config/db.js";
+import { getReviewsCollection, getServicesCollection } from "../../config/db.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { ApiResponse } from "../../utils/ApiResponse.js";
 import { toObjectId, withStringId } from "../../utils/mappers.js";
@@ -20,13 +20,19 @@ const SERVICE_MODES = ["Home Visit", "Shop Drop-off"];
 /**
  * Allowed ?sort= values mapped to MongoDB sort documents.
  * Anything else falls back to the default (newest first).
+ * `_id` is the tie-breaker so documents with the same price/date always come
+ * back in the same order (a stable sort is required for pagination).
  * (The price field is stored as `startingPrice` in the service document.)
  */
 const SERVICE_SORTS = {
-  newest: { createdAt: -1 },
-  price_asc: { startingPrice: 1 },
-  price_desc: { startingPrice: -1 },
+  newest: { createdAt: -1, _id: -1 },
+  price_asc: { startingPrice: 1, _id: 1 },
+  price_desc: { startingPrice: -1, _id: 1 },
 };
+
+/** Default page size and the hard cap for ?limit=. */
+const DEFAULT_LIMIT = 9;
+const MAX_LIMIT = 24;
 
 /** Escape user input so it can be safely used inside a RegExp (for ?search=). */
 function escapeRegExp(value) {
@@ -35,6 +41,38 @@ function escapeRegExp(value) {
 
 function cleanString(value) {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Average rating + review count per service id, computed by MongoDB
+ * ($group with $avg/$sum). One aggregation covers a whole page of services,
+ * instead of one query per card.
+ */
+async function getReviewStats(serviceIds) {
+  const stats = await getReviewsCollection()
+    .aggregate([
+      { $match: { serviceId: { $in: serviceIds } } },
+      {
+        $group: {
+          _id: "$serviceId",
+          averageRating: { $avg: "$rating" },
+          reviewCount: { $sum: 1 },
+        },
+      },
+    ])
+    .toArray();
+
+  return new Map(stats.map((entry) => [entry._id, entry]));
+}
+
+/** Attach the review summary to a service (no reviews yet = null / 0). */
+function withReviewSummary(service, statsById) {
+  const stats = statsById.get(service.id);
+  return {
+    ...service,
+    averageRating: stats ? Math.round(stats.averageRating * 10) / 10 : null,
+    reviewCount: stats?.reviewCount ?? 0,
+  };
 }
 
 /**
@@ -91,7 +129,8 @@ function parseServiceFields(body, { requireAll }) {
  * GET /api/services — public list of approved, available services.
  *
  * Query params (all optional, invalid values are ignored):
- *   ?limit=6                 newest first; default 6, clamped to 1–20
+ *   ?page=1                  page number, starts at 1
+ *   ?limit=9                 page size; default 9, clamped to 1-24
  *   ?category=Smartphone     exact category match (see README for values)
  *   ?mode=Home Visit         exact service mode (Home Visit | Shop Drop-off)
  *   ?area=Mirpur             exact service area match
@@ -111,10 +150,13 @@ export async function getServices(req, res) {
   const sort =
     typeof req.query.sort === "string" ? req.query.sort.trim() : "newest";
 
+  const parsedPage = Number.parseInt(req.query.page, 10);
+  const page = Number.isFinite(parsedPage) ? Math.max(parsedPage, 1) : 1;
+
   const parsedLimit = Number.parseInt(req.query.limit, 10);
   const limit = Number.isFinite(parsedLimit)
-    ? Math.min(Math.max(parsedLimit, 1), 20)
-    : 6;
+    ? Math.min(Math.max(parsedLimit, 1), MAX_LIMIT)
+    : DEFAULT_LIMIT;
 
   const filter = {
     approvalStatus: "approved",
@@ -134,17 +176,31 @@ export async function getServices(req, res) {
     filter.$or = [{ title: pattern }, { category: pattern }];
   }
 
-  const services = await getServicesCollection()
-    .find(filter)
-    .sort(SERVICE_SORTS[sort] ?? SERVICE_SORTS.newest)
-    .limit(limit)
-    .toArray();
+  const services = getServicesCollection();
 
-  return res
-    .status(200)
-    .json(
-      new ApiResponse(200, "Services fetched successfully", services.map(withStringId))
-    );
+  // The SAME filter is used for the page and for the total count, so
+  // totalPages always describes exactly the documents the caller can page.
+  const [total, documents] = await Promise.all([
+    services.countDocuments(filter),
+    services
+      .find(filter)
+      .sort(SERVICE_SORTS[sort] ?? SERVICE_SORTS.newest)
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .toArray(),
+  ]);
+
+  // Review summaries for exactly this page of services.
+  const items = documents.map(withStringId);
+  const statsById = await getReviewStats(items.map((item) => item.id));
+
+  return res.status(200).json(
+    new ApiResponse(200, "Services fetched successfully", {
+      items: items.map((item) => withReviewSummary(item, statsById)),
+      total,
+      totalPages: Math.ceil(total / limit),
+    })
+  );
 }
 
 /**
@@ -178,13 +234,16 @@ export async function getServiceById(req, res) {
       }
     : null;
 
+  const statsById = await getReviewStats([service._id.toString()]);
+
   return res
     .status(200)
     .json(
-      new ApiResponse(200, "Service fetched successfully", {
-        ...withStringId(service),
-        technician,
-      })
+      new ApiResponse(
+        200,
+        "Service fetched successfully",
+        withReviewSummary({ ...withStringId(service), technician }, statsById)
+      )
     );
 }
 

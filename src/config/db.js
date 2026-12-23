@@ -54,6 +54,11 @@ export function getPaymentsCollection() {
   return getDb().collection("payments");
 }
 
+/** One rating + review per paid booking (written by the review endpoint). */
+export function getReviewsCollection() {
+  return getDb().collection("reviews");
+}
+
 /**
  * The app's users live in the "user" collection managed by Better Auth
  * (see fix-mate-client/src/lib/auth.ts) - never create a second one.

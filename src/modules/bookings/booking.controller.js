@@ -114,6 +114,9 @@ export async function createBooking(req, res) {
     status: "requested",
     paymentStatus: "unpaid",
     finalAmount: null,
+    // Timeline shown in My Bookings. One entry per lifecycle event:
+    // created (here), every status change, and "Paid" on payment.
+    statusHistory: [{ status: "requested", changedAt: now }],
     createdAt: now,
     updatedAt: now,
   };
@@ -225,9 +228,16 @@ export async function updateBookingStatus(req, res) {
   if (role === "technician") filter.technicianId = userId;
   if (role === "customer") filter.customerId = userId;
 
+  // $push records the change for the timeline in the SAME atomic update
+  // (old bookings may have no array yet, MongoDB creates it).
   const updated = await bookings.findOneAndUpdate(
     filter,
-    { $set: updates },
+    {
+      $set: updates,
+      $push: {
+        statusHistory: { status, changedAt: updates.updatedAt },
+      },
+    },
     { returnDocument: "after" }
   );
   if (!updated) {

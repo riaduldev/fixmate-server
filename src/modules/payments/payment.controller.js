@@ -84,6 +84,8 @@ export async function fulfillPayment(session) {
     createdAt: now,
   });
 
+  // The paymentStatus filter keeps this idempotent: a replayed webhook
+  // matches nothing and never adds a second "Paid" timeline entry.
   await getBookingsCollection().updateOne(
     { _id: bookingId, paymentStatus: { $ne: "paid" } },
     {
@@ -92,6 +94,9 @@ export async function fulfillPayment(session) {
         paidAt: now,
         stripeSessionId: session.id,
         updatedAt: now,
+      },
+      $push: {
+        statusHistory: { status: "Paid", changedAt: now },
       },
     }
   );

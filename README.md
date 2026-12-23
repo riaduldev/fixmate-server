@@ -43,12 +43,15 @@ Responses always use the envelope:
 ### Services (`/api/services`)
 
 - `GET /` (public) - approved + available only.
-  Query: `limit` (default `6`, clamped `1`-`20`), `category` (exact),
-  `mode` (`Home Visit` | `Shop Drop-off`, exact), `area` (exact
-  `serviceArea`), `search` (escaped, case-insensitive regex on title or
-  category), `sort` (`newest` default, `price_asc`, `price_desc` - price
-  sorts use the document field `startingPrice`). All filtering/sorting runs
-  in MongoDB. Invalid values are ignored.
+  Query: `page` (1-based, default `1`), `limit` (page size, default `9`,
+  clamped `1`-`24`), `category` (exact), `mode` (`Home Visit` |
+  `Shop Drop-off`, exact), `area` (exact `serviceArea`), `search` (escaped,
+  case-insensitive regex on title or category), `sort` (`newest` default,
+  `price_asc`, `price_desc` - price sorts use the document field
+  `startingPrice`; `_id` is the tie-breaker for a stable order). All
+  filtering/sorting/pagination runs in MongoDB. Response data:
+  `{ items, total, totalPages }`, where `total` counts the same filter.
+  Invalid values are ignored.
 - `GET /:id` (public) - one approved + available service. The response also
   includes a `technician` object (`id`, `name`, `image`, `area`, `bio`) looked
   up from the user collection, or `null`.
