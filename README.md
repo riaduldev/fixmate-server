@@ -71,12 +71,34 @@ Responses always use the envelope:
   service` (`requested`/`accepted`/`in-progress` count as active).
 - `GET /mine` (customer) - own bookings.
 - `GET /technician` (technician) - requests assigned to this technician.
+- `PATCH /:id/review` (customer) - `{ rating: 1-5, review: "..." }`, only for
+  the customer's own completed + paid booking, once per booking (`409` when a
+  review already exists; `400`/`403`/`404` otherwise).
 - `PATCH /:id/status` (signed-in owner/admin) - `{ status }`.
   Statuses: `requested`, `accepted`, `in-progress`, `completed`, `rejected`,
   `cancelled`. Technician (own booking): `requested -> accepted|rejected`,
   `accepted -> in-progress`, `in-progress -> completed` (also requires a
   positive `finalAmount`, which the server validates and stores). Customer
   (own booking): `requested -> cancelled`. Admin: any other status.
+
+### Technicians (`/api/technicians`, public)
+
+A technician is a Better Auth user with `role: "technician"` - no separate
+collection. Only whitelisted public fields are returned (never email, phone
+or auth data).
+
+- `GET /:id` - public profile: `id`, `name`, `image`, `area`, `bio`,
+  `specialty`, `skills`, `experience`, `serviceAreas`, `isVerified`,
+  `memberSince`, plus computed `totalCompletedJobs`, `averageRating`,
+  `reviewCount` (only reviews of completed + paid bookings) and
+  `isAvailable` (has at least one approved, available service).
+  `400` for an invalid id, `404` when the user is missing or not a technician.
+- `GET /:id/services` - only `approvalStatus: "approved"` and
+  `isAvailable: true` services of that technician.
+- `GET /:id/reviews` - reviews of that technician's completed + paid
+  bookings, newest first: `{ items, averageRating, reviewCount, distribution }`
+  (`distribution` = 5..1 star buckets; customer name/photo joined from the
+  user collection).
 
 ### Users (`/api/users`)
 
@@ -121,6 +143,8 @@ existing queries. Unique indexes: `bookingId`, `stripeSessionId`.
 - `GET /users`, `GET /services`, `GET /bookings`, `GET /transactions`.
 - `PATCH /users/:id/role` - `{ role: "customer"|"technician"|"admin" }`
   (admins cannot change their own role).
+- `PATCH /users/:id/verify` - `{ isVerified: boolean }` - toggles the public
+  "Verified Technician" badge (technicians only).
 - `PATCH /services/:id` - `{ approvalStatus?: "pending"|"approved"|"rejected",
   isAvailable?: boolean }`.
 
@@ -154,5 +178,10 @@ public list/detail endpoints.
 
 ### Collections
 
-`services`, `bookings`, `payments`, and Better Auth's `user`, `session`,
-`account`, `verification`.
+`services`, `bookings`, `payments`, `reviews`, and Better Auth's `user`,
+`session`, `account`, `verification`.
+
+Technician public profile fields live on the Better Auth `user` document:
+`specialty`, `skills` (string[]), `experience` (number), `serviceAreas`
+(string[]), `isVerified` (boolean; `input: false`, so users cannot set it
+themselves).

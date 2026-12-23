@@ -30,14 +30,15 @@ export async function createReview(req, res) {
     throw new ApiError(404, "Booking not found");
   }
 
-  // Only the customer who made the booking can review it.
+  // Only the customer who made the booking can review it. This also means a
+  // technician can never review their own service (they never own bookings).
   if (booking.customerId !== req.user.id) {
     throw new ApiError(403, "You can only review your own bookings");
   }
 
-  // Only after payment: the customer must have actually paid the repair.
-  if (booking.paymentStatus !== "paid") {
-    throw new ApiError(400, "You can only review a booking after paying");
+  // Only a finished job that has actually been paid can be reviewed.
+  if (booking.status !== "completed" || booking.paymentStatus !== "paid") {
+    throw new ApiError(400, "You can only review a completed and paid booking");
   }
 
   const reviews = getReviewsCollection();

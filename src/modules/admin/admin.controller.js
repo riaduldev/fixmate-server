@@ -74,6 +74,7 @@ export async function getUsers(req, res) {
           image: 1,
           phone: 1,
           area: 1,
+          isVerified: 1,
           createdAt: 1,
         },
       }
@@ -208,4 +209,44 @@ export async function getTransactions(req, res) {
   return res
     .status(200)
     .json(new ApiResponse(200, "Transactions fetched successfully", payments.map(withStringId)));
+}
+
+/**
+ * PATCH /api/admin/users/:id/verify - turn the "Verified Technician" badge
+ * on or off. Only technicians have a public profile to verify, and only an
+ * admin reaches this handler (the router applies verifyAdmin).
+ */
+export async function updateUserVerification(req, res) {
+  const id = toObjectId(req.params.id);
+  if (!id) {
+    throw new ApiError(400, "Invalid user id");
+  }
+
+  const isVerified = req.body?.isVerified;
+  if (typeof isVerified !== "boolean") {
+    throw new ApiError(400, "isVerified must be true or false");
+  }
+
+  const user = await getUsersCollection().findOne({ _id: id });
+  if (!user) {
+    throw new ApiError(404, "User not found");
+  }
+  if (user.role !== "technician") {
+    throw new ApiError(400, "Only technicians can be verified");
+  }
+
+  const updated = await getUsersCollection().findOneAndUpdate(
+    { _id: id },
+    { $set: { isVerified, updatedAt: new Date() } },
+    { returnDocument: "after" }
+  );
+
+  return res
+    .status(200)
+    .json(
+      new ApiResponse(200, "Technician verification updated", {
+        id: updated._id.toString(),
+        isVerified: updated.isVerified === true,
+      })
+    );
 }

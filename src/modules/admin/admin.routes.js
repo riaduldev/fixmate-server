@@ -7,6 +7,7 @@ import {
   getUsers,
   updateServiceStatus,
   updateUserRole,
+  updateUserVerification,
 } from "./admin.controller.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { verifyToken } from "../../middleware/verifyToken.js";
@@ -20,6 +21,7 @@ router.use(verifyToken, verifyAdmin);
 router.get("/stats", asyncHandler(getStats));
 router.get("/users", asyncHandler(getUsers));
 router.patch("/users/:id/role", asyncHandler(updateUserRole));
+router.patch("/users/:id/verify", asyncHandler(updateUserVerification));
 router.get("/services", asyncHandler(getAllServices));
 router.patch("/services/:id", asyncHandler(updateServiceStatus));
 router.get("/bookings", asyncHandler(getAllBookings));

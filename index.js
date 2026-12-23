@@ -10,6 +10,7 @@ import bookingRoutes from "./src/modules/bookings/booking.routes.js";
 import userRoutes from "./src/modules/users/user.routes.js";
 import paymentRoutes from "./src/modules/payments/payment.routes.js";
 import adminRoutes from "./src/modules/admin/admin.routes.js";
+import technicianRoutes from "./src/modules/technicians/technician.routes.js";
 import uploadRoutes from "./src/modules/uploads/upload.routes.js";
 import { handleStripeWebhook } from "./src/modules/payments/payment.controller.js";
 
@@ -53,6 +54,7 @@ app.use("/api/bookings", bookingRoutes); // customer requests + technician respo
 app.use("/api/users", userRoutes); // signed-in user profile
 app.use("/api/payments", paymentRoutes); // customer payment records + Stripe checkout
 app.use("/api/admin", adminRoutes); // admin-only management
+app.use("/api/technicians", technicianRoutes); // public technician profiles
 app.use("/api/uploads", uploadRoutes); // image uploads (ImgBB proxy)
 
 // 404 + global error handler must be registered LAST
