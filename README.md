@@ -14,30 +14,62 @@ node index.js   # listens on PORT, default 5000
 | Variable | Purpose |
 | --- | --- |
 | `PORT` | Server port (default `5000`) |
-| `CLIENT_ORIGIN` | Frontend origin for CORS, e.g. `http://localhost:3000` |
+| `CLIENT_ORIGIN` | Frontend origin, e.g. `http://localhost:3000` (CORS + session verification) |
 | `MONGODB_URI` | MongoDB connection string |
 | `MONGODB_DB_NAME` | Database name (default `fixmate`) |
+| `STRIPE_SECRET_KEY` | Stripe key (payment flow not connected yet) |
+| `STRIPE_PUBLISHABLE_KEY` | Stripe key (payment flow not connected yet) |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook secret (not used yet) |
 
-## Services API
+## Authentication
 
-### `GET /api/services` (public)
+Better Auth runs inside the Next.js client app. Protected endpoints verify the
+browser session by forwarding the request's cookies to
+`{CLIENT_ORIGIN}/api/auth/get-session` (`src/middleware/verifyToken.js`) and then
+check the role (`verifyAdmin` / `verifyCustomer` / `verifyTechnician`).
+The Better Auth `user` collection IS the app's users collection.
 
-Returns only services with `approvalStatus: "approved"` and
-`isAvailable: true`, newest first (`createdAt` descending).
+Responses always use the envelope:
+`{ statusCode, success, message, data }`.
 
-Query params:
+## Endpoints
 
-- `limit` — max results, default `6`, clamped to `1`–`20` (home page uses `6`)
-- `category` — exact category match (values below)
-- `q` — case-insensitive search in `title` or `category`
+### Services (`/api/services`)
 
-Response shape:
+- `GET /` (public) - approved + available only, newest first.
+  Query: `limit` (default `6`, clamped `1`-`20`), `category` (exact),
+  `q` (regex on title/category).
+- `GET /:id` (public) - one approved + available service.
+- `POST /` (technician) - create a service; saved as `pending` until an admin
+  approves it.
+- `GET /mine` (technician) - own services, any status.
+- `PATCH /:id` (technician) - edit own service; content edits reset it to
+  `pending`. Accepts `isAvailable` to hide/show it.
 
-```json
-{ "statusCode": 200, "success": true, "message": "Services fetched successfully", "data": [/* services */] }
-```
+### Bookings (`/api/bookings`)
 
-Each service uses `id` (string) instead of MongoDB's `_id`.
+- `POST /` (customer) - body: `serviceId`, `phone`, `address`,
+  `preferredDate` (YYYY-MM-DD), `issueDescription`.
+- `GET /mine` (customer) - own bookings.
+- `GET /technician` (technician) - requests assigned to this technician.
+- `PATCH /:id/status` (signed-in owner/admin) - `{ status }`.
+  Technician: `pending -> accepted -> completed`; customer:
+  `pending|accepted -> cancelled`; admin: any.
+
+### Users (`/api/users`)
+
+- `GET /me` (signed-in) - own profile document.
+
+### Payments (`/api/payments`)
+
+- `GET /mine` (customer) - own payment records (empty until Stripe is wired).
+
+### Admin (`/api/admin`, admin only)
+
+- `GET /stats` - user/service/booking counters + revenue.
+- `GET /users`, `GET /services`, `GET /bookings`, `GET /transactions`.
+- `PATCH /services/:id` - `{ approvalStatus?: "pending"|"approved"|"rejected",
+  isAvailable?: boolean }`.
 
 ### Categories (canonical values)
 
@@ -50,9 +82,12 @@ Each service uses `id` (string) instead of MongoDB's `_id`.
 {
   "title": "iPhone Screen Replacement",
   "category": "Smartphone",
+  "description": "Optional details",
   "image": "https://example.com/screen.jpg",
   "startingPrice": 4500,
   "serviceMode": "Home Visit",
+  "serviceArea": "Mirpur, Dhaka",
+  "technicianId": "better-auth-user-id",
   "technicianName": "Rakib Hasan",
   "approvalStatus": "approved",
   "isAvailable": true,
@@ -61,4 +96,10 @@ Each service uses `id` (string) instead of MongoDB's `_id`.
 ```
 
 `serviceMode` is either `"Home Visit"` or `"Shop Drop-off"`.
-Documents that are pending/rejected or unavailable are never returned by the API.
+Documents that are pending/rejected or unavailable are never returned by the
+public list/detail endpoints.
+
+### Collections
+
+`services`, `bookings`, `payments`, and Better Auth's `user`, `session`,
+`account`, `verification`.

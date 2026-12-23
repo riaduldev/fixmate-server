@@ -1,1 +1,26 @@
-// TODO: implement admin routes
+import { Router } from "express";
+import {
+  getAllBookings,
+  getAllServices,
+  getStats,
+  getTransactions,
+  getUsers,
+  updateServiceStatus,
+} from "./admin.controller.js";
+import { asyncHandler } from "../../utils/asyncHandler.js";
+import { verifyToken } from "../../middleware/verifyToken.js";
+import { verifyAdmin } from "../../middleware/verifyAdmin.js";
+
+const router = Router();
+
+// Every admin route needs a valid session AND the admin role.
+router.use(verifyToken, verifyAdmin);
+
+router.get("/stats", asyncHandler(getStats));
+router.get("/users", asyncHandler(getUsers));
+router.get("/services", asyncHandler(getAllServices));
+router.patch("/services/:id", asyncHandler(updateServiceStatus));
+router.get("/bookings", asyncHandler(getAllBookings));
+router.get("/transactions", asyncHandler(getTransactions));
+
+export default router;

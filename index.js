@@ -2,7 +2,13 @@ import express from "express";
 import cors from "cors";
 import { env } from "./src/config/env.js";
 import { connectDB } from "./src/config/db.js";
+import { errorHandler } from "./src/middleware/errorHandler.js";
+import { notFound } from "./src/middleware/notFound.js";
 import serviceRoutes from "./src/modules/services/service.routes.js";
+import bookingRoutes from "./src/modules/bookings/booking.routes.js";
+import userRoutes from "./src/modules/users/user.routes.js";
+import paymentRoutes from "./src/modules/payments/payment.routes.js";
+import adminRoutes from "./src/modules/admin/admin.routes.js";
 
 const app = express();
 const PORT = env.port;
@@ -30,19 +36,19 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Services API (public list of approved, available services)
-app.use("/api/services", serviceRoutes);
+// API routes
+app.use("/api/services", serviceRoutes); // public list/detail + technician management
+app.use("/api/bookings", bookingRoutes); // customer requests + technician responses
+app.use("/api/users", userRoutes); // signed-in user profile
+app.use("/api/payments", paymentRoutes); // customer payment records
+app.use("/api/admin", adminRoutes); // admin-only management
 
-// 404 handler
-app.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    message: "API route not found",
-  });
-});
+// 404 + global error handler must be registered LAST
+app.use(notFound);
+app.use(errorHandler);
 
 // Start server (connect to MongoDB first; keep running even if the DB is
-// unreachable so /health still responds — services endpoints will error).
+// unreachable so /health still responds — API endpoints will error).
 async function startServer() {
   try {
     await connectDB();

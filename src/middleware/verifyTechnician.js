@@ -1,1 +1,4 @@
-// TODO: implement technician role authorization middleware
+import { requireRole } from "./verifyRole.js";
+
+/** Only technicians may continue. Use after verifyToken. */
+export const verifyTechnician = requireRole("technician");

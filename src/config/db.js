@@ -43,3 +43,21 @@ export function getDb() {
 export function getServicesCollection() {
   return getDb().collection("services");
 }
+
+/** Repair requests sent by customers. */
+export function getBookingsCollection() {
+  return getDb().collection("bookings");
+}
+
+/** Payment records (written by the payment provider flow, read by admin). */
+export function getPaymentsCollection() {
+  return getDb().collection("payments");
+}
+
+/**
+ * The app's users live in the "user" collection managed by Better Auth
+ * (see fix-mate-client/src/lib/auth.ts) - never create a second one.
+ */
+export function getUsersCollection() {
+  return getDb().collection("user");
+}
