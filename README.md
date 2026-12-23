@@ -14,7 +14,7 @@ node index.js   # listens on PORT, default 5000
 | Variable | Purpose |
 | --- | --- |
 | `PORT` | Server port (default `5000`) |
-| `CLIENT_ORIGIN` | Frontend origin, e.g. `http://localhost:3000` (CORS + session verification) |
+| `CLIENT_ORIGIN` | Frontend origin, e.g. `http://localhost:3000` (CORS + JWT issuer/audience + JWKS URL) |
 | `CLIENT_URL` | Frontend base URL used in Stripe redirect links (falls back to `CLIENT_ORIGIN`) |
 | `MONGODB_URI` | MongoDB connection string |
 | `MONGODB_DB_NAME` | Database name (default `fixmate`) |
@@ -24,11 +24,16 @@ node index.js   # listens on PORT, default 5000
 
 ## Authentication
 
-Better Auth runs inside the Next.js client app. Protected endpoints verify the
-browser session by forwarding the request's cookies to
-`{CLIENT_ORIGIN}/api/auth/get-session` (`src/middleware/verifyToken.js`) and then
-check the role (`verifyAdmin` / `verifyCustomer` / `verifyTechnician`).
-The Better Auth `user` collection IS the app's users collection.
+Better Auth runs inside the Next.js client app and signs JWTs with the key pair
+its `jwt` plugin publishes at `{CLIENT_ORIGIN}/api/auth/jwks`. Protected
+endpoints send `Authorization: Bearer <token>`; `src/middleware/verifyToken.js`
+verifies the signature with `jose` against that JWKS endpoint (`401` when the
+token is missing or invalid), reads the email from the verified token, and
+loads the user from MongoDB so the role is always current. Role middlewares
+(`verifyAdmin` / `verifyCustomer` / `verifyTechnician`) then answer `403` for
+the wrong role. The Better Auth `user` collection IS the app's users
+collection. Clients get a token from `GET {CLIENT_ORIGIN}/api/auth/token`
+(requires the Better Auth session cookie).
 
 Responses always use the envelope:
 `{ statusCode, success, message, data }`.
@@ -40,8 +45,10 @@ Responses always use the envelope:
 - `GET /` (public) - approved + available only.
   Query: `limit` (default `6`, clamped `1`-`20`), `category` (exact),
   `mode` (`Home Visit` | `Shop Drop-off`, exact), `area` (exact
-  `serviceArea`), `q` (regex on title/category), `sort` (`newest` default,
-  `price-asc`, `price-desc`, `title-asc`). Invalid values are ignored.
+  `serviceArea`), `search` (escaped, case-insensitive regex on title or
+  category), `sort` (`newest` default, `price_asc`, `price_desc` - price
+  sorts use the document field `startingPrice`). All filtering/sorting runs
+  in MongoDB. Invalid values are ignored.
 - `GET /:id` (public) - one approved + available service. The response also
   includes a `technician` object (`id`, `name`, `image`, `area`, `bio`) looked
   up from the user collection, or `null`.

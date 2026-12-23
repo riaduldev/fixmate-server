@@ -20,15 +20,15 @@ const SERVICE_MODES = ["Home Visit", "Shop Drop-off"];
 /**
  * Allowed ?sort= values mapped to MongoDB sort documents.
  * Anything else falls back to the default (newest first).
+ * (The price field is stored as `startingPrice` in the service document.)
  */
 const SERVICE_SORTS = {
   newest: { createdAt: -1 },
-  "price-asc": { startingPrice: 1 },
-  "price-desc": { startingPrice: -1 },
-  "title-asc": { title: 1 },
+  price_asc: { startingPrice: 1 },
+  price_desc: { startingPrice: -1 },
 };
 
-/** Escape user input so it can be safely used inside a RegExp (for ?q=). */
+/** Escape user input so it can be safely used inside a RegExp (for ?search=). */
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -95,8 +95,8 @@ function parseServiceFields(body, { requireAll }) {
  *   ?category=Smartphone     exact category match (see README for values)
  *   ?mode=Home Visit         exact service mode (Home Visit | Shop Drop-off)
  *   ?area=Mirpur             exact service area match
- *   ?q=phone                 case-insensitive search in title or category
- *   ?sort=newest             newest | price-asc | price-desc | title-asc
+ *   ?search=phone            case-insensitive search in title or category
+ *   ?sort=newest             newest | price_asc | price_desc
  *
  * Only documents with approvalStatus "approved" and isAvailable true
  * are ever returned, whatever the filters are.
@@ -104,7 +104,8 @@ function parseServiceFields(body, { requireAll }) {
 export async function getServices(req, res) {
   const category =
     typeof req.query.category === "string" ? req.query.category.trim() : "";
-  const search = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const search =
+    typeof req.query.search === "string" ? req.query.search.trim() : "";
   const mode = typeof req.query.mode === "string" ? req.query.mode.trim() : "";
   const area = typeof req.query.area === "string" ? req.query.area.trim() : "";
   const sort =

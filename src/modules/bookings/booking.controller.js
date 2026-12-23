@@ -178,18 +178,32 @@ export async function updateBookingStatus(req, res) {
   }
 
   const { role, id: userId } = req.user;
-  let allowed = false;
 
-  if (role === "admin") {
-    allowed = status !== booking.status;
-  } else if (role === "technician" && booking.technicianId === userId) {
-    allowed = (TECHNICIAN_TRANSITIONS[booking.status] ?? []).includes(status);
-  } else if (role === "customer" && booking.customerId === userId) {
-    allowed = (CUSTOMER_TRANSITIONS[booking.status] ?? []).includes(status);
+  // 1. Ownership first: a different user gets 403, never a state error.
+  const isOwner =
+    (role === "technician" && booking.technicianId === userId) ||
+    (role === "customer" && booking.customerId === userId);
+  const isAdmin = role === "admin";
+  if (!isAdmin && !isOwner) {
+    throw new ApiError(403, "You can only update your own bookings");
   }
 
-  if (!allowed) {
-    throw new ApiError(403, "You cannot change this booking to that status");
+  // 2. Then the status pipeline for the caller's role (admin may set any
+  //    status, but repeating the current one is pointless -> 409).
+  const transitions =
+    role === "technician"
+      ? TECHNICIAN_TRANSITIONS
+      : role === "customer"
+        ? CUSTOMER_TRANSITIONS
+        : null;
+  if (transitions && !(transitions[booking.status] ?? []).includes(status)) {
+    throw new ApiError(
+      409,
+      `A "${booking.status}" booking cannot be changed to "${status}"`
+    );
+  }
+  if (isAdmin && status === booking.status) {
+    throw new ApiError(409, "The booking already has this status");
   }
 
   const updates = { status, updatedAt: new Date() };
@@ -204,11 +218,24 @@ export async function updateBookingStatus(req, res) {
     updates.finalAmount = finalAmount;
   }
 
+  // 3. Atomic update: the filter still contains the status (and owner) we
+  //    checked above, so of two simultaneous requests only one can match.
+  //    The loser gets 409 instead of silently overwriting the winner.
+  const filter = { _id: id, status: booking.status };
+  if (role === "technician") filter.technicianId = userId;
+  if (role === "customer") filter.customerId = userId;
+
   const updated = await bookings.findOneAndUpdate(
-    { _id: id },
+    filter,
     { $set: updates },
     { returnDocument: "after" }
   );
+  if (!updated) {
+    throw new ApiError(
+      409,
+      "This booking was already updated by another request. Refresh and try again."
+    );
+  }
 
   return res
     .status(200)
