@@ -15,11 +15,12 @@ node index.js   # listens on PORT, default 5000
 | --- | --- |
 | `PORT` | Server port (default `5000`) |
 | `CLIENT_ORIGIN` | Frontend origin, e.g. `http://localhost:3000` (CORS + session verification) |
+| `CLIENT_URL` | Frontend base URL used in Stripe redirect links (falls back to `CLIENT_ORIGIN`) |
 | `MONGODB_URI` | MongoDB connection string |
 | `MONGODB_DB_NAME` | Database name (default `fixmate`) |
-| `STRIPE_SECRET_KEY` | Stripe key (payment flow not connected yet) |
-| `STRIPE_PUBLISHABLE_KEY` | Stripe key (payment flow not connected yet) |
-| `STRIPE_WEBHOOK_SECRET` | Stripe webhook secret (not used yet) |
+| `STRIPE_SECRET_KEY` | Stripe secret key (test mode is fine) |
+| `STRIPE_PUBLISHABLE_KEY` | Stripe publishable key (kept for reference; checkout runs server-side) |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret (`stripe listen` prints it) |
 
 ## Authentication
 
@@ -73,21 +74,36 @@ Responses always use the envelope:
 
 ### Payments (`/api/payments`)
 
-- `GET /mine` (customer) - own payment records (written by the Stripe webhook).
-- `POST /checkout/:bookingId` (customer) - starts a Stripe Checkout session for
-  an own, completed, unpaid booking with a final amount; returns `{ url }`.
+- `GET /mine` (customer) - own payment records.
+- `POST /create-checkout-session` (customer) - body `{ bookingId }` only.
+  Starts (or reuses the open) Stripe Checkout session for an own, completed,
+  unpaid booking with a final amount; returns `{ url }`. The amount always
+  comes from the booking (`Math.round(finalAmount * 100)`), never the client.
+- `GET /verify?session_id=` (customer) - retrieves the Checkout session from
+  Stripe, checks it belongs to this customer and is paid, then fulfils it.
+  Returns `{ paymentStatus, payment? }`. Safe to call repeatedly.
+- `POST /webhook` - Stripe webhook (raw body + signature, registered before
+  `express.json()` in `index.js`). On `checkout.session.completed` it fulfils
+  the payment.
+
+Fulfilment (`fulfillPayment(session)` in `payment.controller.js`) is the ONE
+function shared by `/verify` and the webhook: it upserts a single payment
+record (`$setOnInsert`, unique indexes on `bookingId`/`stripeSessionId`) and
+then marks the booking `paymentStatus: "paid"`. Replays are idempotent.
+
+### Payment document shape (collection: `payments`)
+
+`bookingId`, `serviceTitle`, `customerName`, `customerEmail`,
+`technicianName`, `technicianEmail`, `amount`, `currency` (`usd`),
+`transactionId` (Stripe payment intent), `stripeSessionId`,
+`paymentStatus` (`paid`), `paidAt`, plus `customerId`/`technicianId` for
+existing queries. Unique indexes: `bookingId`, `stripeSessionId`.
 
 ### Uploads (`/api/uploads`)
 
 - `POST /image` (signed-in, multipart field `image`, max 5 MB) - uploads the
   image to ImgBB using the server's `IMAGE_BB_API_KEY` and returns `{ url }`.
   The API key never reaches the browser.
-
-### Webhooks (`/api/webhooks`)
-
-- `POST /stripe` - Stripe webhook (raw body + signature). On
-  `checkout.session.completed` it marks the booking paid and stores one
-  payment record (idempotent).
 
 ### Admin (`/api/admin`, admin only)
 

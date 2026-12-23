@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import { env } from "./src/config/env.js";
-import { connectDB } from "./src/config/db.js";
+import { connectDB, ensurePaymentIndexes } from "./src/config/db.js";
 import { errorHandler } from "./src/middleware/errorHandler.js";
 import { notFound } from "./src/middleware/notFound.js";
 import { asyncHandler } from "./src/utils/asyncHandler.js";
@@ -27,7 +27,7 @@ app.use(
 // Stripe needs the RAW request body to verify its signature, so this route
 // must be registered before the JSON parser below.
 app.post(
-  "/api/webhooks/stripe",
+  "/api/payments/webhook",
   express.raw({ type: "application/json" }),
   asyncHandler(handleStripeWebhook)
 );
@@ -64,6 +64,7 @@ app.use(errorHandler);
 async function startServer() {
   try {
     await connectDB();
+    await ensurePaymentIndexes();
     console.log("Connected to MongoDB");
   } catch (error) {
     console.error("Failed to connect to MongoDB:", error.message);

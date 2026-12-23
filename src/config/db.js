@@ -61,3 +61,16 @@ export function getPaymentsCollection() {
 export function getUsersCollection() {
   return getDb().collection("user");
 }
+
+/**
+ * Unique indexes that make payment fulfilment idempotent: one payment per
+ * Stripe Checkout session and one payment per booking. A duplicate key error
+ * from these indexes means the payment is already saved.
+ *
+ * Safe to call on every startup - createIndex is a no-op when it exists.
+ */
+export async function ensurePaymentIndexes() {
+  const payments = getPaymentsCollection();
+  await payments.createIndex({ stripeSessionId: 1 }, { unique: true });
+  await payments.createIndex({ bookingId: 1 }, { unique: true });
+}
