@@ -7,6 +7,7 @@ import { notFound } from "./src/middleware/notFound.js";
 import { asyncHandler } from "./src/utils/asyncHandler.js";
 import serviceRoutes from "./src/modules/services/service.routes.js";
 import bookingRoutes from "./src/modules/bookings/booking.routes.js";
+import analyticsRoutes from "./src/modules/analytics/analytics.routes.js";
 import userRoutes from "./src/modules/users/user.routes.js";
 import paymentRoutes from "./src/modules/payments/payment.routes.js";
 import adminRoutes from "./src/modules/admin/admin.routes.js";
@@ -56,6 +57,7 @@ app.use("/api/payments", paymentRoutes); // customer payment records + Stripe ch
 app.use("/api/admin", adminRoutes); // admin-only management
 app.use("/api/technicians", technicianRoutes); // public technician profiles
 app.use("/api/uploads", uploadRoutes); // image uploads (ImgBB proxy)
+app.use("/api/analytics", analyticsRoutes); // analytics (admin / technician / customer)
 
 // 404 + global error handler must be registered LAST
 app.use(notFound);
