@@ -18,6 +18,7 @@ node index.js   # listens on PORT, default 5000
 | `CLIENT_URL` | Frontend base URL used in Stripe redirect links (falls back to `CLIENT_ORIGIN`) |
 | `MONGODB_URI` | MongoDB connection string |
 | `MONGODB_DB_NAME` | Database name (default `fixmate`) |
+| `IMAGE_BB_API_KEY` | ImgBB API key for `/api/uploads/image` |
 | `STRIPE_SECRET_KEY` | Stripe secret key (test mode is fine) |
 | `STRIPE_PUBLISHABLE_KEY` | Stripe publishable key (kept for reference; checkout runs server-side) |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret (`stripe listen` prints it) |
@@ -60,6 +61,7 @@ Responses always use the envelope:
 - `GET /mine` (technician) - own services, any status.
 - `PATCH /:id` (technician) - edit own service; content edits reset it to
   `pending`. Accepts `isAvailable` to hide/show it.
+- `DELETE /:id` (technician) - delete own service.
 
 ### Bookings (`/api/bookings`)
 
@@ -80,6 +82,10 @@ Responses always use the envelope:
   `accepted -> in-progress`, `in-progress -> completed` (also requires a
   positive `finalAmount`, which the server validates and stores). Customer
   (own booking): `requested -> cancelled`. Admin: any other status.
+- `GET /:id/messages` (signed-in customer or assigned technician) - fetch
+  conversation messages for a booking.
+- `POST /:id/messages` (signed-in customer or assigned technician) - send a
+  message (`{ message }`, max 1000 chars) on a booking.
 
 ### Technicians (`/api/technicians`, public)
 
@@ -136,6 +142,16 @@ existing queries. Unique indexes: `bookingId`, `stripeSessionId`.
 - `POST /image` (signed-in, multipart field `image`, max 5 MB) - uploads the
   image to ImgBB using the server's `IMAGE_BB_API_KEY` and returns `{ url }`.
   The API key never reaches the browser.
+
+### Analytics (`/api/analytics`, signed-in)
+
+- `GET /admin` (admin) - platform-wide counts (`users`, `customers`, `technicians`,
+  `services`, `bookings`), paid `revenue`, `recentBookings`, `monthlyRevenue`,
+  and `bookingStatusDistribution`.
+- `GET /technician` (technician) - assigned booking counts, `totalEarnings`,
+  `monthlyCompleted`, and `recentBookings`.
+- `GET /customer` (customer) - booking counts, `totalAmountPaid`,
+  `recentBookings`, and `bookingStatusDistribution`.
 
 ### Admin (`/api/admin`, admin only)
 
