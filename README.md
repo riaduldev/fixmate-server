@@ -123,6 +123,13 @@ or auth data).
 - `POST /webhook` - Stripe webhook (raw body + signature, registered before
   `express.json()` in `index.js`). On `checkout.session.completed` it fulfils
   the payment.
+- `GET /:bookingId/invoice` (customer) - downloads the PDF invoice of a
+  booking. The booking must belong to the caller and must have a payment
+  record with `paymentStatus: "paid"`; otherwise `403` (not the owner),
+  `404` (booking or payment missing) or `409` (not paid). The response is
+  a PDF (`application/pdf`) with `Content-Disposition: attachment;
+  filename="FixMate-Invoice-<bookingId>.pdf"`. Invoice data comes from the
+  `bookings` and `payments` collections only.
 
 Fulfilment (`fulfillPayment(session)` in `payment.controller.js`) is the ONE
 function shared by `/verify` and the webhook: it upserts a single payment

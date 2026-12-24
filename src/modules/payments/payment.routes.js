@@ -4,6 +4,7 @@ import {
   getMyPayments,
   verifyCheckoutSession,
 } from "./payment.controller.js";
+import { getInvoice } from "./invoice.controller.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { verifyToken } from "../../middleware/verifyToken.js";
 import { verifyCustomer } from "../../middleware/verifyCustomer.js";
@@ -25,6 +26,12 @@ router.get(
   verifyToken,
   verifyCustomer,
   asyncHandler(verifyCheckoutSession)
+);
+router.get(
+  "/:bookingId/invoice",
+  verifyToken,
+  verifyCustomer,
+  asyncHandler(getInvoice)
 );
 
 export default router;
