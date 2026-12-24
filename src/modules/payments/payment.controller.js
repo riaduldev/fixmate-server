@@ -4,6 +4,7 @@ import { requireStripe, stripe } from "../../config/stripe.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { ApiResponse } from "../../utils/ApiResponse.js";
 import { toObjectId, withStringId } from "../../utils/mappers.js";
+import { createNotification } from "../users/notification.controller.js";
 
 /**
  * GET /api/payments/mine - the signed-in customer's payment records.
@@ -84,9 +85,7 @@ export async function fulfillPayment(session) {
     createdAt: now,
   });
 
-  // The paymentStatus filter keeps this idempotent: a replayed webhook
-  // matches nothing and never adds a second "Paid" timeline entry.
-  await getBookingsCollection().updateOne(
+  const updateResult = await getBookingsCollection().updateOne(
     { _id: bookingId, paymentStatus: { $ne: "paid" } },
     {
       $set: {
@@ -100,6 +99,27 @@ export async function fulfillPayment(session) {
       },
     }
   );
+
+  if (updateResult.modifiedCount > 0) {
+    if (booking.customerId) {
+      await createNotification(booking.customerId, {
+        type: "payment_success",
+        title: "Payment successful",
+        message: `Payment received for ${booking.serviceTitle}.`,
+        bookingId: booking._id.toString(),
+        dedupeKey: `payment_success:${session.id}`,
+      });
+    }
+    if (booking.technicianId) {
+      await createNotification(booking.technicianId, {
+        type: "payment_success",
+        title: "Payment received",
+        message: `Payment received for ${booking.serviceTitle}.`,
+        bookingId: booking._id.toString(),
+        dedupeKey: `payment_success:${session.id}:tech`,
+      });
+    }
+  }
 
   return payment;
 }

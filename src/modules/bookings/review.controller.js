@@ -2,6 +2,7 @@ import { getBookingsCollection, getReviewsCollection } from "../../config/db.js"
 import { ApiError } from "../../utils/ApiError.js";
 import { ApiResponse } from "../../utils/ApiResponse.js";
 import { toObjectId, withStringId } from "../../utils/mappers.js";
+import { createNotification } from "../users/notification.controller.js";
 
 const MIN_RATING = 1;
 const MAX_RATING = 5;
@@ -70,7 +71,15 @@ export async function createReview(req, res) {
   };
 
   const result = await reviews.insertOne(document);
-
+  if (booking.technicianId) {
+    await createNotification(booking.technicianId, {
+      type: "new_review",
+      title: "New review received",
+      message: `${booking.customerName} reviewed ${booking.serviceTitle}.`,
+      bookingId: id.toString(),
+      dedupeKey: `new_review:${id.toString()}`,
+    });
+  }
   return res
     .status(201)
     .json(

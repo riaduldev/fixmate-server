@@ -1,4 +1,5 @@
 import { getBookingsCollection } from "../../config/db.js";
+import { createNotification } from "../users/notification.controller.js";
 import { ApiError } from "../../utils/ApiError.js";
 import { ApiResponse } from "../../utils/ApiResponse.js";
 import { toObjectId, withStringId } from "../../utils/mappers.js";
@@ -107,6 +108,18 @@ export async function sendBookingMessage(req, res) {
   );
   if (!updated) {
     throw new ApiError(404, "Booking not found");
+  }
+
+  const recipientId =
+    req.user.id === booking.customerId ? booking.technicianId : booking.customerId;
+  if (recipientId) {
+    await createNotification(recipientId, {
+      type: "new_message",
+      title: "New message",
+      message: `${req.user.name}: ${text.slice(0, 80)}`,
+      bookingId: booking._id.toString(),
+      dedupeKey: `new_message:${booking._id.toString()}:${message.createdAt.getTime()}`,
+    });
   }
 
   return res

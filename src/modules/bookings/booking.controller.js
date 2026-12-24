@@ -3,6 +3,7 @@ import { ApiError } from "../../utils/ApiError.js";
 import { ApiResponse } from "../../utils/ApiResponse.js";
 import { toObjectId, withStringId } from "../../utils/mappers.js";
 import { getTechnicianProfile } from "../../utils/technicians.js";
+import { createNotification } from "../users/notification.controller.js";
 
 const BOOKING_STATUSES = [
   "requested",
@@ -125,6 +126,15 @@ export async function createBooking(req, res) {
   };
 
   const result = await getBookingsCollection().insertOne(document);
+  if (service.technicianId) {
+    await createNotification(service.technicianId, {
+      type: "new_booking_request",
+      title: "New booking request",
+      message: `${req.user.name} requested ${service.title}`,
+      bookingId: result.insertedId.toString(),
+      dedupeKey: `new_booking_request:${result.insertedId.toString()}`,
+    });
+  }
   return res
     .status(201)
     .json(
@@ -248,6 +258,24 @@ export async function updateBookingStatus(req, res) {
       409,
       "This booking was already updated by another request. Refresh and try again."
     );
+  }
+
+  if (updated.customerId) {
+    const titleMap = {
+      accepted: "Booking accepted",
+      rejected: "Booking rejected",
+      "in-progress": "Work started",
+      completed: "Work completed",
+    };
+    if (titleMap[status]) {
+      await createNotification(updated.customerId, {
+        type: `booking_${status}`,
+        title: titleMap[status],
+        message: `Your booking for ${updated.serviceTitle} is now ${status}.`,
+        bookingId: id.toString(),
+        dedupeKey: `booking_${status}:${id.toString()}`,
+      });
+    }
   }
 
   return res
