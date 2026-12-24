@@ -84,7 +84,7 @@ export async function getAdminAnalytics(req, res) {
     const monthlyRows = await getPaymentsCollection()
       .aggregate([
         { $match: PAID_PAYMENT_FILTER },
-        { $project: monthKey("$paidAt"), amount: "$amount" },
+        { $project: { ...monthKey("$paidAt"), amount: "$amount" } },
         { $group: { _id: "$month", total: { $sum: "$amount" } } },
         { $sort: { _id: 1 } },
       ])
