@@ -12,6 +12,7 @@ import userRoutes from "./src/modules/users/user.routes.js";
 import paymentRoutes from "./src/modules/payments/payment.routes.js";
 import adminRoutes from "./src/modules/admin/admin.routes.js";
 import technicianRoutes from "./src/modules/technicians/technician.routes.js";
+import reviewRoutes from "./src/modules/reviews/reviews.routes.js";
 import uploadRoutes from "./src/modules/uploads/upload.routes.js";
 import { handleStripeWebhook } from "./src/modules/payments/payment.controller.js";
 
@@ -70,6 +71,7 @@ app.use("/api/admin", adminRoutes); // admin-only management
 app.use("/api/technicians", technicianRoutes); // public technician profiles
 app.use("/api/uploads", uploadRoutes); // image uploads (ImgBB proxy)
 app.use("/api/analytics", analyticsRoutes); // analytics (admin / technician / customer)
+app.use("/api/reviews", reviewRoutes); // public latest reviews (home page testimonials)
 
 // 404 + global error handler must be registered LAST
 app.use(notFound);
