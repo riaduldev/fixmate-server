@@ -26,6 +26,18 @@ app.use(
   })
 );
 
+// Revive a closed MongoDB topology before it can poison the API routes:
+// connectDB() reconnects whenever the shared client is not connected.
+// (Mounted on /api only so /health keeps responding when the DB is down.)
+app.use("/api", async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Stripe needs the RAW request body to verify its signature, so this route
 // must be registered before the JSON parser below.
 app.post(

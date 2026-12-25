@@ -20,7 +20,15 @@ export async function connectDB() {
     client = new MongoClient(env.mongoUri);
   }
 
-  if (!connectPromise) {
+  // Revive a closed topology: a failed connect (server-selection timeout,
+  // transient network failure, a frozen serverless instance thawing with
+  // stale sockets) closes the topology, and every later operation then
+  // throws MongoTopologyClosedError until connect() runs again — connect()
+  // creates a fresh topology whenever the client is not connected. Without
+  // this, one transient failure poisons every API route for the rest of
+  // the instance's life.
+  const connected = client.topology?.isConnected?.() ?? false;
+  if (!connected) {
     connectPromise = client.connect().catch((error) => {
       connectPromise = null; // allow a retry on the next request
       throw error;
