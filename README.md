@@ -1,82 +1,85 @@
+<div align="center">
+
 # FixMate Server
 
-Express 5 REST API for FixMate, a home and shop-drop-off repair service
-platform. The API supports customer bookings, technician service listings,
-admin moderation, and payment processing. The runnable entrypoint is the
-root-level `index.js`.
+**REST API for the FixMate device & home-appliance repair marketplace**  
+Express 5 (ESM) · MongoDB · Better Auth (JWKS/JWT via `jose`) · Stripe Webhooks · PDFKit · ImgBB
 
-## Table of contents
+[Architecture](#architecture) · [API Reference](#api-reference) · [Quick Start](#quick-start) · [Security](#security--reliability) · [Stripe Webhooks](#stripe-integration) · [Deployment](#deployment--troubleshooting)
 
-- [Project overview](#project-overview)
-- [Key features](#key-features)
-- [Tech stack](#tech-stack)
-- [Project structure](#project-structure)
-- [Installation and setup](#installation-and-setup)
-- [Environment variables](#environment-variables)
-- [API documentation](#api-documentation)
-- [Authentication and authorization](#authentication-and-authorization)
-- [Database](#database)
-- [Stripe integration](#stripe-integration)
-- [Available scripts](#available-scripts)
-- [Error handling and security](#error-handling-and-security)
-- [Deployment and troubleshooting](#deployment-and-troubleshooting)
+[Portfolio](https://riaduldev.vercel.app) · [GitHub](https://github.com/riaduldev) · [LinkedIn](https://www.linkedin.com/in/riaduldev365)
 
-## Project overview
+</div>
 
-FixMate Server is the backend API for the FixMate repair marketplace. It
-provides endpoints for browsing repair services, arranging and managing
-bookings, communicating about a booking, collecting reviews, and handling
-payments. Technicians manage service listings, while admins moderate listings
-and accounts. User authentication is provided by Better Auth in the client
-application; this server verifies its JWTs and reads current user roles from
-MongoDB.
+FixMate Server powers the booking-to-payment backend for the FixMate repair marketplace. It exposes public service discovery, role-based booking workflows, in-booking messaging, notifications, reviews, analytics, PDF invoices, and server-side image uploads. Authentication is issued by Better Auth in `fix-mate-client`; this server verifies Bearer JWTs via JWKS and resolves current roles directly from MongoDB.
 
-## Key features
+---
 
-- Public search and browsing of approved, available repair services, with
-  category, area, mode, search, sort, and pagination filters.
-- Technician service creation and management, including admin approval.
-- Customer booking requests and role-specific booking status transitions.
-- Booking conversations, user favorites, and in-app notifications.
-- Public technician profiles, completed-and-paid booking reviews, and
-  technician/customer/admin analytics.
-- Stripe Checkout, signed webhook processing, payment verification, and
-  downloadable PDF invoices.
-- Authenticated image uploads to ImgBB.
+## Highlights for Reviewers
 
-## Tech stack
+- **Stateless JWT/JWKS verification with live RBAC:** Verifies Better Auth tokens with `jose` against `{CLIENT_ORIGIN}/api/auth/jwks`, then reads `req.user.role` from MongoDB so stale tokens never keep revoked privileges.
+- **Idempotent Stripe fulfillment:** Checkout verification and webhook handling share `fulfillPayment`, protected by unique indexes on `payments.bookingId` and `payments.stripeSessionId`.
+- **Safe webhook ingestion:** `POST /api/payments/webhook` is mounted before `express.json()` so raw JSON bodies remain intact for Stripe signature verification.
+- **Defense-in-depth:** ObjectId validation, whitelisted enums/sorts, escaped regex search, explicit ownership/participant checks, in-memory image uploads (5 MB max), and whitelisted public technician profiles.
 
-- Node.js with ECMAScript modules
-- Express 5 and CORS
-- MongoDB native Node.js driver
-- Better Auth JWTs verified with `jose`
-- Stripe Node.js SDK
-- Multer for in-memory multipart uploads
-- ImgBB API for image hosting
-- PDFKit for invoice generation
-- `dotenv` for local environment configuration
+---
 
-## Project structure
+## Architecture
+
+```text
+fix-mate-client (Next.js / Better Auth)
+  ├── Publishes JWKS at {CLIENT_ORIGIN}/api/auth/jwks
+  └── Sends Authorization: Bearer <JWT>
+                   │
+                   ▼
+           fix-mate-server (Express 5 ESM, index.js)
+             ├── verifyToken (jose + JWKS + MongoDB role lookup)
+             ├── verifyAdmin / verifyTechnician / verifyCustomer
+             ├── Raw-body Stripe webhook ──► fulfillPayment()
+             ├── ImgBB upload relay (Multer memory storage)
+             └── PDFKit invoice stream
+                   │
+                   ▼
+           MongoDB (fixmate)
+           services · bookings · payments · reviews
+           user · session · account · verification
+```
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Runtime & API | Node.js (ESM), Express 5, CORS |
+| Database | MongoDB native Node.js driver |
+| Auth Verification | `jose` (Better Auth JWT/JWKS) |
+| Payments & Docs | Stripe Node.js SDK, PDFKit (invoice PDFs) |
+| Uploads & Config | Multer (in-memory), ImgBB API, `dotenv` |
+
+---
+
+## Project Structure
 
 ```text
 .
-├── index.js                    # Live Express entrypoint and route mounting
-├── package.json                # Dependencies and npm scripts
-├── .env.example                # Environment template (review values before use)
+├── index.js                    # Entrypoint: Express app, raw webhook, route mounting
+├── package.json                # Dependencies & scripts
+├── .env.example                # Environment variable template
 └── src/
     ├── config/
-    │   ├── db.js                # MongoDB connection, collections, indexes
-    │   ├── env.js               # Loads and exposes environment variables
-    │   └── stripe.js            # Optional Stripe client
+    │   ├── db.js               # MongoDB client, collections, unique indexes
+    │   ├── env.js              # Environment loader (source of truth)
+    │   └── stripe.js           # Optional Stripe client
     ├── middleware/
-    │   ├── verifyToken.js       # Better Auth JWT/JWKS verification
-    │   ├── verifyRole.js        # Shared role authorization
-    │   ├── verifyAdmin.js       # Admin role guard
-    │   ├── verifyCustomer.js    # Customer role guard
-    │   ├── verifyTechnician.js  # Technician role guard
-    │   ├── notFound.js          # API 404 response
-    │   └── errorHandler.js      # Global API error handler
-    ├── modules/                 # Feature routes and controllers
+    │   ├── verifyToken.js      # Better Auth JWT/JWKS verification + DB user lookup
+    │   ├── verifyRole.js       # Shared role authorization helper
+    │   ├── verifyAdmin.js      # Admin guard
+    │   ├── verifyCustomer.js   # Customer guard
+    │   ├── verifyTechnician.js # Technician guard
+    │   ├── notFound.js         # JSON 404 handler
+    │   └── errorHandler.js     # Global error handler
+    ├── modules/                # Feature routes & controllers
     │   ├── admin/
     │   ├── analytics/
     │   ├── bookings/
@@ -86,68 +89,46 @@ MongoDB.
     │   ├── uploads/
     │   └── users/
     └── utils/
-        ├── ApiError.js          # Expected HTTP errors
-        ├── ApiResponse.js       # Standard JSON response helper
-        ├── asyncHandler.js      # Forwards async route errors to Express
-        ├── invoicePdf.js        # PDF invoice generator
-        ├── mappers.js           # MongoDB ObjectId and document helpers
-        └── technicians.js       # Technician user-profile lookup
+        ├── ApiError.js         # Operational HTTP errors
+        ├── ApiResponse.js      # Standard { statusCode, success, message, data }
+        ├── asyncHandler.js     # Async error forwarding
+        ├── invoicePdf.js       # PDF invoice generator
+        ├── mappers.js          # ObjectId & document helpers
+        └── technicians.js      # Public technician profile lookup
 ```
 
-The server entrypoint is the root `index.js`.
+---
 
-## Installation and setup
+## Quick Start
 
-1. Clone the repository and enter the server directory:
+```bash
+git clone <your-fixmate-server-repository-url>
+cd fix-mate-server
+npm ci
+cp .env.example .env    # PowerShell: Copy-Item .env.example .env
+node index.js           # Starts on http://localhost:5000
+```
 
-   ```sh
-   git clone <your-fixmate-server-repository-url>
-   cd fix-mate-server
-   ```
+- Health check: `GET /health` (process health only; does not ping MongoDB).
+- Syntax check: `node --check index.js`.
 
-2. Install the locked dependencies:
+---
 
-   ```sh
-   npm ci
-   ```
+## Environment Variables
 
-3. Create a local `.env` file. In PowerShell:
+Loaded via `src/config/env.js`. Never commit real credentials.
 
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-
-   On macOS/Linux, use `cp .env.example .env`. Edit `.env` with the values
-   described below. Keep real credentials out of source control.
-
-4. Start the server from the server root:
-
-   ```sh
-   node index.js
-   ```
-
-   By default, the server listens on port `5000`. Check `GET /health` for the
-   process health response.
-
-## Environment variables
-
-`src/config/env.js` is the source of truth for variables read by this server.
-The values below are safe examples only; replace credentials locally and do
-not commit them.
-
-| Variable | Required when | Description |
+| Variable | Required When | Description |
 | --- | --- | --- |
-| `PORT` | Optional | HTTP port; defaults to `5000`. |
-| `CLIENT_ORIGIN` | Using authenticated endpoints | Frontend origin used for CORS and to locate/verify JWTs at `{CLIENT_ORIGIN}/api/auth/jwks`. |
-| `CLIENT_URL` | Using Stripe Checkout | Frontend base URL for Stripe success/cancel redirects; defaults to `CLIENT_ORIGIN`. |
-| `MONGODB_URI` | Using database-backed endpoints | MongoDB connection URI. The server logs a connection failure and still starts, but database-backed requests will not work. |
-| `MONGODB_DB_NAME` | Optional | MongoDB database name; defaults to `fixmate`. |
-| `IMAGE_BB_API_KEY` | Using image uploads | ImgBB API key used only by the server when forwarding an uploaded image. |
-| `STRIPE_SECRET_KEY` | Using Checkout or verification | Secret key used by the server-side Stripe client. |
-| `STRIPE_WEBHOOK_SECRET` | Using the Stripe webhook | Signing secret used to validate incoming Stripe webhook requests. |
-| `STRIPE_PUBLISHABLE_KEY` | Optional/reference only | Read into server configuration, but not used by the server code. |
-
-Example `.env` values (replace placeholders; do not use them as credentials):
+| `PORT` | Optional | HTTP port (default `5000`) |
+| `CLIENT_ORIGIN` | Auth / CORS | Frontend origin for CORS & JWKS URL (`{CLIENT_ORIGIN}/api/auth/jwks`) |
+| `CLIENT_URL` | Stripe Checkout | Redirect base URL for Checkout success/cancel (falls back to `CLIENT_ORIGIN`) |
+| `MONGODB_URI` | DB-backed routes | MongoDB connection string |
+| `MONGODB_DB_NAME` | Optional | Database name (default `fixmate`) |
+| `IMAGE_BB_API_KEY` | Image uploads | Server-side ImgBB API key |
+| `STRIPE_SECRET_KEY` | Checkout / verify | Stripe secret key |
+| `STRIPE_WEBHOOK_SECRET` | Webhooks | Signing secret for `POST /api/payments/webhook` |
+| `STRIPE_PUBLISHABLE_KEY` | Optional | Loaded into config; unused on the server |
 
 ```dotenv
 PORT=5000
@@ -161,255 +142,133 @@ STRIPE_WEBHOOK_SECRET=whsec_replace_me
 STRIPE_PUBLISHABLE_KEY=pk_test_replace_me
 ```
 
-JWT signatures are verified using the public JWKS endpoint published by the
-auth application, so no shared JWT secret env var is needed.
+No shared JWT secret env var is required because signatures are verified against the public JWKS endpoint.
 
-## API documentation
+---
 
-Protected endpoints require `Authorization: Bearer <JWT>` unless noted.
-Role-specific endpoints also require the listed role. Unless specified
-otherwise, most successful JSON responses use
-`{ "statusCode", "success", "message", "data" }`. Notification, health, and
-webhook handlers use simpler JSON bodies; `/` returns plain text and the
-invoice endpoint returns a PDF.
+## API Reference
 
-### Service listings — `/api/services`
+Protected routes require `Authorization: Bearer <JWT>`. Most JSON responses follow `{ statusCode, success, message, data }`.
 
-| Method and path | Access | Description |
+### Services — `/api/services`
+| Method & Path | Access | Notes |
 | --- | --- | --- |
-| `GET /api/services` | Public | List approved, available services. Optional query parameters: `page` (default `1`), `limit` (default `9`, clamped to `1`–`24`), `category`, `mode` (`Home Visit` or `Shop Drop-off`), `area`, `search` (title/category), and `sort` (`newest`, `price_asc`, `price_desc`). |
-| `GET /api/services/:id` | Public | Get an approved, available service and its public technician summary. |
-| `GET /api/services/mine` | Technician | List the signed-in technician's services in any approval state. |
-| `POST /api/services` | Technician | Create a service listing; it starts as `pending`. |
-| `PATCH /api/services/:id` | Owning technician | Update a listing. Content changes return it to `pending`; `isAvailable` can be toggled. |
-| `DELETE /api/services/:id` | Owning technician | Delete a listing. |
+| `GET /api/services` | Public | Approved & available only. Params: `page` (1), `limit` (9, max 24), `category`, `mode`, `area`, `search`, `sort` (`newest`, `price_asc`, `price_desc`). |
+| `GET /api/services/:id` | Public | Service details + public technician summary. |
+| `GET /api/services/mine` | Technician | Caller's services (any approval state). |
+| `POST /api/services` | Technician | Create listing (`approvalStatus: "pending"`). |
+| `PATCH /api/services/:id` | Owner tech | Partial update; content edits reset to `pending`; toggle `isAvailable`. |
+| `DELETE /api/services/:id` | Owner tech | Delete owned listing. |
 
-Service categories are `Smartphone`, `Laptop & PC`, `Air Conditioner`,
-`Refrigerator`, `TV`, `Washing Machine`, and `Electrical`.
+Categories: `Smartphone`, `Laptop & PC`, `Air Conditioner`, `Refrigerator`, `TV`, `Washing Machine`, `Electrical`.
 
-### Bookings and conversations — `/api/bookings`
-
-| Method and path | Access | Description |
+### Bookings, Messages & Reviews — `/api/bookings`
+| Method & Path | Access | Notes |
 | --- | --- | --- |
-| `POST /api/bookings` | Customer | Request an available service. Body fields: `serviceId`, `phone`, `address`, `preferredDate` (`YYYY-MM-DD`), and `issueDescription`. |
-| `GET /api/bookings/mine` | Customer | List the signed-in customer's bookings. |
-| `GET /api/bookings/technician` | Technician | List bookings assigned to the signed-in technician. |
-| `PATCH /api/bookings/:id/status` | Booking owner or admin | Change a booking status subject to role-specific transition rules. Completing a job requires a positive `finalAmount`. |
-| `PATCH /api/bookings/:id/review` | Customer | Review the customer's own completed and paid booking; body: `{ "rating": 1-5, "review": "..." }`. One review per booking. |
-| `GET /api/bookings/:id/messages` | Customer or assigned technician | Read the booking conversation. |
-| `POST /api/bookings/:id/messages` | Customer or assigned technician | Send a message; body: `{ "message": "..." }`, maximum 1,000 characters. |
+| `POST /api/bookings` | Customer | Fields: `serviceId`, `phone`, `address`, `preferredDate` (`YYYY-MM-DD`), `issueDescription`. |
+| `GET /api/bookings/mine` | Customer | Caller's bookings. |
+| `GET /api/bookings/technician` | Technician | Bookings assigned to caller. |
+| `PATCH /api/bookings/:id/status` | Owner / Admin | Enforced transitions; `completed` requires positive `finalAmount`. |
+| `PATCH /api/bookings/:id/review` | Customer | Completed + paid booking only; `{ rating: 1-5, review }`; one per booking. |
+| `GET /api/bookings/:id/messages` | Participant | Read conversation between booking customer and technician. |
+| `POST /api/bookings/:id/messages` | Participant | Send message (`message`, max 1,000 chars). |
 
-Booking statuses are `requested`, `accepted`, `in-progress`, `completed`,
-`rejected`, and `cancelled`. Customers can cancel their own requested booking.
-Technicians can accept or reject a requested booking, move an accepted booking
-to `in-progress`, and complete an in-progress booking. Admins can set a
-different valid status.
+Statuses: `requested`, `accepted`, `in-progress`, `completed`, `rejected`, `cancelled`.
 
-### User profile, favorites, and notifications — `/api/users`
-
-| Method and path | Access | Description |
+### Users, Favorites & Notifications — `/api/users`
+| Method & Path | Access | Notes |
 | --- | --- | --- |
-| `GET /api/users/me` | Signed in | Read the signed-in user's profile. |
-| `GET /api/users/favorites` | Customer | List the customer's currently approved, available favorites. |
-| `POST /api/users/favorites/:serviceId` | Customer | Add a service to favorites. |
-| `DELETE /api/users/favorites/:serviceId` | Customer | Remove a service from favorites. |
-| `GET /api/users/notifications` | Signed in | List the user's notifications. |
-| `GET /api/users/notifications/unread-count` | Signed in | Get the unread notification count. |
-| `PATCH /api/users/notifications/read-all` | Signed in | Mark all notifications read. |
-| `PATCH /api/users/notifications/:id/read` | Signed in | Mark one notification read. |
+| `GET /api/users/me` | Signed in | Own profile fields. |
+| `GET /api/users/favorites` | Customer | Approved & available favorites. |
+| `POST /api/users/favorites/:serviceId` | Customer | Add favorite. |
+| `DELETE /api/users/favorites/:serviceId` | Customer | Remove favorite. |
+| `GET /api/users/notifications` | Signed in | List notifications. |
+| `GET /api/users/notifications/unread-count` | Signed in | Returns unread count. |
+| `PATCH /api/users/notifications/read-all` | Signed in | Mark all read. |
+| `PATCH /api/users/notifications/:id/read` | Signed in | Mark single notification read. |
 
-Favorites and notifications are stored on the user's existing MongoDB document.
-
-### Technician profiles — `/api/technicians`
-
-All routes in this group are public.
-
-| Method and path | Description |
+### Technicians — `/api/technicians` *(Public)*
+| Method & Path | Notes |
 | --- | --- |
-| `GET /api/technicians/:id` | Public technician profile and computed job, review, and availability summaries. |
-| `GET /api/technicians/:id/services` | The technician's approved, available services. |
-| `GET /api/technicians/:id/reviews` | Reviews for completed, paid bookings, with rating summary and distribution. |
+| `GET /api/technicians/:id` | Whitelisted public profile (no email/phone/auth) + computed summaries. |
+| `GET /api/technicians/:id/services` | Approved & available services. |
+| `GET /api/technicians/:id/reviews` | Reviews for completed, paid bookings + rating distribution. |
 
-Public profiles return a whitelist of profile fields; they do not return
-account email, phone, or authentication data.
-
-### Payments and invoices — `/api/payments`
-
-| Method and path | Access | Description |
+### Payments & Invoices — `/api/payments`
+| Method & Path | Access | Notes |
 | --- | --- | --- |
-| `GET /api/payments/mine` | Customer | List the customer's payment records. |
-| `POST /api/payments/create-checkout-session` | Customer | Start or reuse Checkout for an owned, completed, unpaid booking with a valid final amount. Body: `{ "bookingId": "..." }`. Returns a Checkout `url`. |
-| `GET /api/payments/verify?session_id=...` | Customer | Retrieve a Checkout session from Stripe, verify ownership and payment status, and fulfil a confirmed payment. |
-| `GET /api/payments/:bookingId/invoice` | Customer who owns a paid booking | Download the booking's PDF invoice. |
-| `POST /api/payments/webhook` | Stripe signature; no Bearer token | Receive Stripe webhook events. This route is registered in `index.js` before the JSON body parser. |
+| `GET /api/payments/mine` | Customer | Caller's payment records. |
+| `POST /api/payments/create-checkout-session` | Customer | `{ bookingId }` only; server reads `finalAmount` (USD). Returns Checkout `url`. |
+| `GET /api/payments/verify?session_id=...` | Customer | Fetches session from Stripe, verifies ownership, fulfills if paid. |
+| `GET /api/payments/:bookingId/invoice` | Owner customer | Streams PDF invoice for paid booking. |
+| `POST /api/payments/webhook` | Stripe sig | Raw-body webhook handler for `checkout.session.completed`. |
 
-The webhook handles `checkout.session.completed`. See
-[Stripe integration](#stripe-integration) for details.
+### Uploads, Analytics & Admin
+- **Uploads:** `POST /api/uploads/image` (Signed in, multipart `image`, max 5 MB, ImgBB relay)
+- **Analytics:** `GET /api/analytics/{admin,technician,customer}` (matching role)
+- **Admin:** `GET /api/admin/{stats,users,services,bookings,transactions}` (lists capped at 200), `PATCH /api/admin/users/:id/role`, `PATCH /api/admin/users/:id/verify`, `PATCH /api/admin/services/:id`
+- **Health:** `GET /` (plain text), `GET /health` (process health)
 
-### Image uploads — `/api/uploads`
-
-| Method and path | Access | Description |
-| --- | --- | --- |
-| `POST /api/uploads/image` | Signed in | Upload one image as multipart form-data using the `image` field (maximum 5 MB); returns the ImgBB URL. |
-
-### Analytics — `/api/analytics`
-
-All routes require a valid JWT and the matching role.
-
-| Method and path | Access | Description |
-| --- | --- | --- |
-| `GET /api/analytics/admin` | Admin | Platform totals, paid revenue, recent bookings, monthly revenue, and booking-status distribution. |
-| `GET /api/analytics/technician` | Technician | Assigned booking counts, earnings, monthly completed jobs, and recent bookings. |
-| `GET /api/analytics/customer` | Customer | Booking counts, paid amount, recent bookings, and booking-status distribution. |
-
-### Administration — `/api/admin`
-
-All routes require a valid JWT and the admin role.
-
-| Method and path | Description |
-| --- | --- |
-| `GET /api/admin/stats` | Summary counts and revenue. |
-| `GET /api/admin/users` | List accounts with selected profile fields (up to 200). |
-| `PATCH /api/admin/users/:id/role` | Set a user's role (`customer`, `technician`, or `admin`); admins cannot change their own role. |
-| `PATCH /api/admin/users/:id/verify` | Set `{ "isVerified": true }` or `false` for a technician. |
-| `GET /api/admin/services` | List services in any approval state (up to 200). |
-| `PATCH /api/admin/services/:id` | Set `approvalStatus` (`pending`, `approved`, `rejected`) and/or `isAvailable`. |
-| `GET /api/admin/bookings` | List bookings (up to 200). |
-| `GET /api/admin/transactions` | List payment records (up to 200). |
-
-### Root and health
-
-| Method and path | Access | Description |
-| --- | --- | --- |
-| `GET /` | Public | Simple server-running message. |
-| `GET /health` | Public | Process health response. It does not check MongoDB connectivity. |
-
-Unknown routes return a JSON 404 response.
-
-## Authentication and authorization
-
-Authentication is handled by Better Auth in the client application. Its JWT
-plugin publishes public keys at
-`{CLIENT_ORIGIN}/api/auth/jwks`. For protected routes, clients send:
-
-```http
-Authorization: Bearer <JWT>
-```
-
-`src/middleware/verifyToken.js` verifies the token signature with `jose` and
-checks that the issuer and audience match `CLIENT_ORIGIN`. It reads the email
-from the verified token, looks up the user in MongoDB, and attaches the current
-user ID, profile fields, and role to the request. The role is taken from the
-database, so a stale token cannot preserve an old role after a role update.
-
-`verifyAdmin`, `verifyCustomer`, and `verifyTechnician` enforce roles after
-token verification. Missing or invalid authentication returns `401`; an
-authenticated user without the required role receives `403`. Booking
-controllers also enforce ownership and participant checks.
+---
 
 ## Database
 
-The server uses the MongoDB native driver and the database named by
-`MONGODB_DB_NAME` (default: `fixmate`). `MONGODB_URI` is required for database
-access. One shared client is connected during startup.
+Single shared MongoDB client connected at startup (`MONGODB_DB_NAME`, default `fixmate`):
 
 | Collection | Purpose |
 | --- | --- |
-| `services` | Technician service listings and their approval/availability state. |
-| `bookings` | Repair requests, status history, and embedded conversation messages. |
-| `payments` | Confirmed Stripe payment records. |
-| `reviews` | Customer ratings and reviews for paid, completed bookings. |
-| `user` | Better Auth users and FixMate profile, role, favorites, and notification data. |
-| `session`, `account`, `verification` | Better Auth authentication records in the same database. |
+| `services` | Service listings, approval & availability state |
+| `bookings` | Requests, status history, embedded messages |
+| `payments` | Confirmed Stripe payments (`bookingId` & `stripeSessionId` unique indexes) |
+| `reviews` | Ratings/reviews for paid, completed bookings |
+| `user` | Better Auth users + role, profile, favorites, notifications |
+| `session`, `account`, `verification` | Better Auth auth records |
 
-Technicians are users with the `technician` role; the server does not create a
-separate technicians collection. At startup, the server creates unique
-indexes on `payments.bookingId` and `payments.stripeSessionId` to support
-idempotent payment fulfilment.
+---
 
-## Stripe integration
+## Stripe Integration
 
-Stripe is configured with `STRIPE_SECRET_KEY`. A customer can start Checkout
-only for their own completed booking; the amount is read from the booking's
-`finalAmount`, not accepted from the request body. The checkout currency is
-USD. `CLIENT_URL` (or its `CLIENT_ORIGIN` fallback) supplies the success and
-cancel redirect base.
-
-Payment confirmation is handled through both the authenticated
-`GET /api/payments/verify` endpoint and the Stripe webhook. Both call the
-shared `fulfillPayment` function, which upserts one payment record and marks
-the booking paid. Unique indexes on booking and session IDs make repeat
-fulfilment idempotent.
-
-The webhook endpoint is `POST /api/payments/webhook`. Configure Stripe to send
-`checkout.session.completed` events to the deployed URL and set
-`STRIPE_WEBHOOK_SECRET`. The raw JSON request body must be preserved for
-signature verification; the server registers this route before
-`express.json()`.
-
-For local development with the Stripe CLI, forward events to the local
-endpoint:
+- Amounts are always computed from the booking's `finalAmount` (USD); never trusted from client input.
+- Both `GET /api/payments/verify` and `POST /api/payments/webhook` invoke `fulfillPayment()`, keeping payment records and booking statuses idempotent.
+- Local webhook forwarding:
 
 ```sh
 stripe listen --forward-to localhost:5000/api/payments/webhook
 ```
 
-Use the CLI-provided webhook signing secret only in your local `.env`; never
-publish it.
+---
 
-## Available scripts
+## Security & Reliability
 
-`package.json` defines one npm script:
+- **Async & error handling:** `asyncHandler` forwards rejections to `errorHandler`; unexpected errors log server-side and return generic `500` JSON.
+- **CORS & secrets:** `CORS` allows `CLIENT_ORIGIN` with credentials; Stripe & ImgBB keys remain strictly server-side.
+- **Validation:** ObjectId checks, role guards (`401`/`403`), booking state machine rules, ownership checks, and in-memory 5 MB upload limits.
+
+---
+
+## Available Scripts
 
 | Command | Behavior |
 | --- | --- |
-| `npm test` | Placeholder that prints `Error: no test specified` and exits with status 1; no automated test suite is configured. |
+| `node index.js` | Starts the server on `PORT` or `5000` |
+| `node --check index.js` | Syntax check |
+| `npm test` | Placeholder (`Error: no test specified`) |
 
-There is no `start` or `dev` npm script. Run the server with `node index.js`.
-For a syntax check, run `node --check index.js`.
+---
 
-## Error handling and security
+## Deployment & Troubleshooting
 
-- Async route handlers forward rejected promises through `asyncHandler` to
-  the global error handler.
-- `ApiError` carries an HTTP status and message. Unknown errors are logged
-  server-side and return a generic `500` response; invalid MongoDB ObjectIds
-  and upload errors receive client error responses.
-- Routes validate relevant IDs, request fields, role permissions, resource
-  ownership, booking transitions, and uploaded image size/type.
-- CORS is configured with `CLIENT_ORIGIN` and credentials enabled.
-- JWT verification uses the auth application's public JWKS; no JWT signing
-  private key is stored by this server.
-- Stripe and ImgBB credentials remain server-side. The upload handler keeps
-  the image in memory (up to 5 MB) and forwards it to ImgBB instead of saving
-  it to disk.
-- Public technician responses use an explicit field whitelist.
+- **Deploy:** Run `npm ci`, set env vars, and start with `node index.js`. If MongoDB fails at startup, the error is logged while `/health` still responds.
+- **`401 Unauthorized`:** Check the Bearer token and ensure `CLIENT_ORIGIN` matches the reachable Better Auth JWKS endpoint.
+- **`403 Forbidden`:** Account role or resource ownership does not permit the action.
+- **Webhook signature errors:** Verify `STRIPE_WEBHOOK_SECRET` and confirm the raw JSON body reaches `/api/payments/webhook` before `express.json()`.
 
-Keep `.env` out of version control and use HTTPS and restricted secret access
-in deployed environments.
+---
 
-## Deployment and troubleshooting
+## Author
 
-- Install dependencies with `npm ci`, set the environment variables for the
-  deployment environment, and run `node index.js`. The process listens on
-  `PORT` or `5000`.
-- Ensure the host can reach MongoDB and that the MongoDB network access rules
-  allow the deployed server. A failed database connection is logged, but the
-  process still starts so `/health` can respond; this does not mean database
-  operations are ready.
-- Set `CLIENT_ORIGIN` to the exact frontend origin used by CORS and the
-  Better Auth JWKS endpoint. Set `CLIENT_URL` to the frontend URL for Stripe
-  redirects when it differs from that origin.
-- Set `STRIPE_SECRET_KEY` for Checkout and verification. Configure the
-  webhook URL and `STRIPE_WEBHOOK_SECRET` separately if using webhooks.
-- Set `IMAGE_BB_API_KEY` to enable image uploads. Without it, that endpoint
-  returns a configuration error.
-- If an authenticated request returns `401`, check the Bearer token and that
-  `CLIENT_ORIGIN` points to the auth application's reachable JWKS endpoint.
-  A `403` indicates the account role or resource ownership does not permit
-  the operation.
-- If the process starts but database-backed requests fail, check
-  `MONGODB_URI`, `MONGODB_DB_NAME`, network access, and startup logs.
-- If payment webhooks are rejected, confirm the configured signing secret
-  matches the webhook endpoint and that the original raw request body reaches
-  the server unchanged.
+**Riadul Islam**
+
+- Portfolio: [riaduldev.vercel.app](https://riaduldev.vercel.app)
+- GitHub: [github.com/riaduldev](https://github.com/riaduldev)
+- LinkedIn: [linkedin.com/in/riaduldev365](https://www.linkedin.com/in/riaduldev365)
