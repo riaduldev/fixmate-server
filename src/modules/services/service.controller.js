@@ -43,6 +43,15 @@ function cleanString(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** True for strings that parse as an https URL (rejects http/javascript:/data: image values). */
+function isHttpsUrl(value) {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Average rating + review count per service id, computed by MongoDB
  * ($group with $avg/$sum). One aggregation covers a whole page of services,
@@ -116,10 +125,20 @@ function parseServiceFields(body, { requireAll }) {
   }
 
   // Optional free-text fields: saved as empty strings when omitted.
-  for (const field of ["description", "image", "serviceArea", "estimatedDuration"]) {
+  for (const field of ["description", "serviceArea", "estimatedDuration"]) {
     if (requireAll || body[field] !== undefined) {
       data[field] = cleanString(body[field]);
     }
+  }
+
+  // Image: empty (no image) or an https URL only — arbitrary strings
+  // (http trackers, javascript:, data:) must never be stored/rendered.
+  const image = cleanString(body.image);
+  if (requireAll || body.image !== undefined) {
+    if (image && !isHttpsUrl(image)) {
+      throw new ApiError(400, "Image must be an https URL (or empty)");
+    }
+    data.image = image;
   }
 
   return data;

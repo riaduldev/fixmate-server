@@ -15,9 +15,15 @@ import technicianRoutes from "./src/modules/technicians/technician.routes.js";
 import reviewRoutes from "./src/modules/reviews/reviews.routes.js";
 import uploadRoutes from "./src/modules/uploads/upload.routes.js";
 import { handleStripeWebhook } from "./src/modules/payments/payment.controller.js";
+import { rateLimiter } from "./src/middleware/rateLimit.js";
 
 const app = express();
 const PORT = env.port;
+
+// Behind Vercel/Render proxies: trust the first hop so req.ip is the real
+// client (the rate limiter and logs depend on it), and hide Express.
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
 
 // Middleware
 app.use(
@@ -26,6 +32,20 @@ app.use(
     credentials: true,
   })
 );
+
+// Conservative security headers on every API response (no CSP here: the
+// API returns JSON/PDF only, and a CSP cannot break JSON consumers).
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  next();
+});
+
+// Brute-force / scraping brake for the whole API (webhook exempt).
+app.use("/api", rateLimiter);
 
 // Revive a closed MongoDB topology before it can poison the API routes:
 // connectDB() reconnects whenever the shared client is not connected.
@@ -47,7 +67,7 @@ app.post(
   asyncHandler(handleStripeWebhook)
 );
 
-app.use(express.json());
+app.use(express.json({ limit: "100kb" }));
 
 // Default route
 app.get("/", (req, res) => {

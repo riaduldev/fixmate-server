@@ -10,9 +10,29 @@ const IMGBB_UPLOAD_URL = "https://api.imgbb.com/1/upload";
  * The ImgBB API key stays on the server (IMAGE_BB_API_KEY in .env); the
  * browser only ever sends the file itself.
  */
+/** Magic-byte sniffing: the multipart mimetype is client-supplied and
+ *  spoofable, so verify the actual file signature (PNG/JPEG/GIF/WebP/BMP). */
+function hasImageSignature(buf) {
+  if (!buf || buf.length < 3) return false;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true; // PNG
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true; // JPEG
+  if (buf.toString("ascii", 0, 4) === "GIF8") return true; // GIF
+  if (
+    buf.length >= 12 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  )
+    return true; // WebP
+  if (buf[0] === 0x42 && buf[1] === 0x4d) return true; // BMP
+  return false;
+}
+
 export async function uploadImage(req, res) {
   if (!req.file) {
     throw new ApiError(400, "No image file provided");
+  }
+  if (!hasImageSignature(req.file.buffer)) {
+    throw new ApiError(400, "File content is not a supported image");
   }
   if (!env.imageBbApiKey) {
     throw new ApiError(500, "Image upload is not configured on the server");
