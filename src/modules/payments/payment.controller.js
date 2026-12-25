@@ -183,8 +183,20 @@ export async function createCheckoutSession(req, res) {
     throw new ApiError(409, "This booking is already paid");
   }
 
+  // Prefill the customer's email on the Stripe checkout form so they don't
+  // have to type it. Only sent when we have a plausible address — an empty
+  // or invalid customer_email would make Stripe reject session creation.
+  const customerEmail =
+    typeof booking.customerEmail === "string" &&
+    booking.customerEmail.includes("@")
+      ? booking.customerEmail
+      : typeof req.user?.email === "string" && req.user.email.includes("@")
+        ? req.user.email
+        : undefined;
+
   const session = await client.checkout.sessions.create({
     mode: "payment",
+    ...(customerEmail ? { customer_email: customerEmail } : {}),
     line_items: [
       {
         price_data: {
