@@ -94,8 +94,7 @@ MongoDB.
         └── technicians.js       # Technician user-profile lookup
 ```
 
-`src/index.js` is an unimplemented placeholder. Start the server using the
-root `index.js`.
+The server entrypoint is the root `index.js`.
 
 ## Installation and setup
 
@@ -162,9 +161,8 @@ STRIPE_WEBHOOK_SECRET=whsec_replace_me
 STRIPE_PUBLISHABLE_KEY=pk_test_replace_me
 ```
 
-The current `.env.example` also contains `JWT_SECRET`, but this server does
-not read it: JWT signatures are verified using the public JWKS endpoint
-published by the auth application.
+JWT signatures are verified using the public JWKS endpoint published by the
+auth application, so no shared JWT secret env var is needed.
 
 ## API documentation
 

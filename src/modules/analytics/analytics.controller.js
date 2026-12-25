@@ -132,7 +132,7 @@ export async function getAdminAnalytics(req, res) {
         )
       );
   } catch (error) {
-    if (error instanceof ApiError) return res.status(error.status).json(new ApiError(error.status, error.message));
+    if (error instanceof ApiError) return res.status(error.statusCode).json(new ApiError(error.statusCode, error.message));
     return res.status(500).json(new ApiError(500, "Unexpected error"));
   }
 }
@@ -229,7 +229,7 @@ export async function getTechnicianAnalytics(req, res) {
         )
       );
   } catch (error) {
-    if (error instanceof ApiError) return res.status(error.status).json(new ApiError(error.status, error.message));
+    if (error instanceof ApiError) return res.status(error.statusCode).json(new ApiError(error.statusCode, error.message));
     return res.status(500).json(new ApiError(500, "Unexpected error"));
   }
 }
@@ -317,7 +317,7 @@ export async function getCustomerAnalytics(req, res) {
         )
       );
   } catch (error) {
-    if (error instanceof ApiError) return res.status(error.status).json(new ApiError(error.status, error.message));
+    if (error instanceof ApiError) return res.status(error.statusCode).json(new ApiError(error.statusCode, error.message));
     return res.status(500).json(new ApiError(500, "Unexpected error"));
   }
 }
